@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="{{ lang }}" data-theme="bloom">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAF6F3">
+<title>{% block title %}{{ t("Access manager") }}{% endblock %} · Oracle MCP</title>
+<link rel="stylesheet" href="/static/bloom-tokens.css">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+{% from "components.html" import icon with context %}
+<a class="skip" href="#content">{{ t("Skip to content") }}</a>
+<div class="frame">
+<header class="masthead">
+<a class="brand" href="{{ '/portal' if user else '/' }}"><img src="/static/icon.svg" alt="" width="42" height="42"><span><strong>Oracle MCP</strong><small>{{ t("Your accounts, assistants and changes") }}</small></span></a>
+<span class="masthead-context">{{ t("Connect · Explore · Review") }}</span>
+<div class="folio"><span>{{ t("Environment") }}</span><span class="tag {{ 'production' if deployment_environment == 'production' else 'develop' }}">{{ t("Production") if deployment_environment == 'production' else t("Development") }}</span></div>
+</header>
+{% if user %}
+{% macro link(href, label, symbol) %}
+<a href="{{ href }}"{% if path == href or (href != "/portal" and path.startswith(href)) %} aria-current="page"{% endif %}>{{ icon(symbol) }}<span>{{ label }}</span></a>
+{% endmacro %}
+<div class="shell">
+<aside class="side">
+<button class="quiet menu-toggle" type="button" aria-expanded="true" aria-controls="portal-navigation">{{ t("Portal menu") }} {{ icon("menu") }}</button>
+<div class="side-inner" id="portal-navigation">
+<nav aria-label="{{ t("Main navigation") }}">
+<p class="nav-label">{{ t("My workspace") }}</p>
+{{ link("/portal", t("Home"), "home") }}
+{{ link("/portal/accounts", t("My Oracle accounts"), "account") }}
+{{ link("/portal/connections", t("Databases"), "database") }}
+{{ link("/portal/sessions", t("My sessions"), "sessions") }}
+{{ link("/portal/clients", t("Connect an assistant"), "assistant") }}
+<p class="nav-label">{{ t("Operations") }}</p>
+{{ link("/portal/requests", t("My requests"), "requests") }}
+{% if can("change_approve") %}{{ link("/portal/approvals", t("Approval center"), "approvals") }}{% endif %}
+{% if can("audit_read") or can("user_manage") %}<p class="nav-label">{{ t("Activity and administration") }}</p>{% endif %}
+{% if can("audit_read") %}{{ link("/portal/audit", t("Audit"), "audit") }}{% endif %}
+{% if can("user_manage") %}{{ link("/portal/admin", t("Administration"), "admin") }}{% endif %}
+</nav>
+<div class="who">
+<p class="eyebrow">{{ t("Your account") }}</p>
+<strong>{{ user.principal.display_name or user.principal.external_subject }}</strong><br>
+{{ t("Sign-in method") }}: {{ t(user.principal.provider.value) }}
+<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet" type="submit">{{ t("Sign out") }}</button></form>
+</div>
+</div>
+</aside>
+<main id="content" tabindex="-1">
+<p class="eyebrow">{{ t("Workspace") }}</p>
+{% if notice in notices %}<div class="notice" role="status">{{ t(notices[notice]) }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</div>
+{% else %}
+<main id="content" class="single" tabindex="-1">{% block public %}{% endblock %}</main>
+{% endif %}
+<footer class="footer"><span>Oracle MCP <span aria-hidden="true">/</span> {{ t("Access to your databases") }}</span></footer>
+</div>
+</body>
+</html>

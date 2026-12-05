@@ -1,0 +1,42 @@
+# Public-safe placeholders only. Do not place passwords or private descriptors here.
+connections:
+  - id: oracle-develop
+    display_name: Oracle Development
+    description: Development database
+    environment: develop
+    host: develop.invalid
+    port: 1521
+    service_name: REPLACE_ME
+    driver_mode: thin
+    credential_strategy: personal
+    enabled: true
+    authentication_enabled: true
+    allowed_schemas: []
+    allowed_operations: [metadata, read, change_request]
+    query_timeout_seconds: 20
+    connection_timeout_seconds: 10
+    max_rows: 500
+    max_response_bytes: 1048576
+    max_concurrency: 4
+    approval_required: false
+    sensitivity: internal
+  - id: oracle-production
+    display_name: Oracle Production
+    description: Production database with restricted access
+    environment: production
+    host: production.invalid
+    port: 1521
+    service_name: REPLACE_ME
+    driver_mode: thin
+    credential_strategy: personal_or_shared_readonly
+    enabled: false
+    authentication_enabled: false
+    allowed_schemas: []
+    allowed_operations: [metadata, read, change_request]
+    query_timeout_seconds: 15
+    connection_timeout_seconds: 10
+    max_rows: 200
+    max_response_bytes: 524288
+    max_concurrency: 8
+    approval_required: true
+    sensitivity: restricted

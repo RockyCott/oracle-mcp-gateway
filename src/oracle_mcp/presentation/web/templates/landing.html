@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "components.html" import icon with context %}
+{% macro body() %}
+<div class="entry">
+<section class="entry-intro">
+<p class="eyebrow">{{ t("Access to Oracle") }}</p>
+<h1>{{ t("Your data.") }} <em>{{ t("Under control.") }}</em></h1>
+<p class="lead">{{ t("Connect your assistant to the Oracle databases you are allowed to use. Explore data with your account and review change requests here. Every operation is recorded.") }}</p>
+<div class="connection-path" aria-hidden="true">
+<div class="connection-node">{{ icon("assistant") }}<span>{{ t("Your assistant") }}</span></div>{{ icon("arrow") }}
+<div class="connection-node accent">{{ icon("approvals") }}<span>Oracle MCP</span></div>{{ icon("arrow") }}
+<div class="connection-node">{{ icon("database") }}<span>{{ t("Oracle database") }}</span></div>
+</div>
+<div class="guarantees"><span>{{ t("Queries with an activity record") }}</span><span>{{ t("Changes with review and approval") }}</span></div>
+</section>
+<section class="workbench">
+<p class="eyebrow">{{ t("Your workspace") }}</p>
+<h2>{{ t("A place to get started.") }}</h2>
+<p>{{ t("Start by signing in. Then add your Oracle account and connect the assistant you use. You can review your access and track your requests here.") }}</p>
+<ol class="records">
+<li class="record"><span class="record-index" aria-hidden="true">01</span><div>{{ t("Sign in") }}</div></li>
+<li class="record"><span class="record-index" aria-hidden="true">02</span><div>{{ t("Add your Oracle account") }}</div></li>
+<li class="record"><span class="record-index" aria-hidden="true">03</span><div>{{ t("Connect your assistant") }}</div></li>
+</ol>
+<a class="button primary-action" href="/portal">{{ t("Open the portal") }} {{ icon("arrow") }}</a>
+<p class="muted help">{{ t("Enter your Oracle password only in this portal's form. Do not share it in a chat with your assistant.") }}</p>
+<p class="muted">{{ t("You will sign in with") }}: {{ t(provider) }}</p>
+</section>
+</div>
+{% endmacro %}
+{% block public %}{{ body() }}{% endblock %}
+{% block content %}{{ body() }}{% endblock %}

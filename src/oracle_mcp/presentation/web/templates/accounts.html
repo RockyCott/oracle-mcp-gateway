@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header with context %}
+{% block title %}{{ t("My Oracle accounts") }}{% endblock %}
+{% block content %}
+{{ page_header(t("My Oracle accounts"), t("Add your Oracle account to work with the permissions you already have in each database. A shared production account, when available, only allows queries.")) }}
+{% for connection, bindings, shared in rows %}
+<section class="panel {{ connection.environment.value }}">
+<div class="row between"><h2>{{ connection.display_name }}</h2><span class="tag {{ connection.environment.value }}">{{ t("Production") if connection.environment.value == "production" else t("Development") }}</span></div>
+{% if connection.environment.value == "production" %}<p class="muted">{{ t("Shared read-only account") }}: {{ t("Available for queries") if shared else t("Not available") }}</p>{% endif %}
+{% if bindings %}
+<div class="scroll" role="region" aria-label="{{ t("Data table") }}" tabindex="0"><table><tr><th scope="col">{{ t("Oracle user") }}</th><th scope="col">{{ t("State") }}</th><th scope="col">{{ t("How it is stored") }}</th><th scope="col">{{ t("Last checked") }}</th><th scope="col">{{ t("Last used") }}</th><th scope="col">{{ t("Expires") }}</th><th scope="col">{{ t("Actions") }}</th></tr>
+{% for item in bindings %}
+<tr><td>{{ item.oracle_username }}</td><td><span class="tag {{ item.status.value }}">{{ t("status." ~ item.status.value) }}</span></td><td>{{ t("This session only") if item.persistence.value == "session" else t("Stored with encryption") }}</td><td>{{ item.validated_at | when }}</td><td>{{ item.last_used_at | when }}</td><td>{{ item.expires_at | when }}</td>
+<td><div class="row">
+{% if item.status.value != "revoked" %}<form class="inline" method="post" action="/portal/accounts/bindings/{{ item.binding_id }}/revoke" data-confirm="{{ t("Remove this access? The password stored in the portal will be deleted. You will need to add the account again to use it.") }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger" type="submit">{{ t("Remove access") }}</button></form>{% endif %}
+<form class="inline" method="post" action="/portal/accounts/bindings/{{ item.binding_id }}/remove" data-confirm="{{ t("Remove this account from the list? Its stored password will also be deleted. This does not delete the Oracle account.") }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet" type="submit">{{ t("Remove from list") }}</button></form>
+</div></td></tr>
+{% endfor %}</table></div>
+{% if connection.environment.value == "production" %}<p class="muted">{{ t("If your personal account is no longer available, the assistant will not switch to the shared account on its own. Add your account again, or remove it from the list to use shared access if available.") }}</p>{% endif %}
+{% else %}<p class="empty">{{ t("You have not added an account for this database yet.") }}</p>{% endif %}
+<a class="button" href="/portal/accounts/{{ connection.id }}/link">{{ t("Update account") if bindings else t("Add account") }}</a>
+</section>
+{% else %}<p class="empty">{{ t("No databases are available with your current permissions. Contact the portal administrator if you need access.") }}</p>{% endfor %}
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header with context %}
+{% block title %}{{ t(title) }}{% endblock %}
+{% block content %}
+{{ page_header(t(title), t("Ask your connected assistant to propose a change. You can then review the request here and track its status.")) }}
+{% if not mine %}<p class="row"><a class="button {{ 'quiet' if history else 'tonal' }}" href="/portal/approvals"{% if not history %} aria-current="page"{% endif %}>{{ t("Pending") }}</a><a class="button {{ 'quiet' if not history else 'tonal' }}" href="/portal/approvals?history=true"{% if history %} aria-current="page"{% endif %}>{{ t("History") }}</a></p>{% endif %}
+<form class="filters panel" method="get" role="search">
+{% if not mine and history %}<input type="hidden" name="history" value="true">{% endif %}
+<div><label for="q">{{ t("Search by database, table or type of change") }}</label><input id="q" name="q" type="search" value="{{ q }}" maxlength="100"></div>
+<div><label for="state">{{ t("State") }}</label><select id="state" name="state"><option value="">{{ t("All") }}</option>{% for item in states %}<option value="{{ item.value }}"{% if state == item.value %} selected{% endif %}>{{ t("status." ~ item.value) }}</option>{% endfor %}</select></div>
+<div class="row"><button class="quiet" type="submit">{{ t("Filter") }}</button><a class="reset" href="{{ path }}{{ '?history=true' if not mine and history else '' }}">{{ t("Reset filters") }}</a></div>
+</form>
+<p class="muted">{{ t("You can search the 50 most recent requests in this view.") }}</p>
+<section class="panel">
+{% if views %}<div class="scroll" role="region" aria-label="{{ t("Data table") }}" tabindex="0"><table><tr><th scope="col">{{ t("Created") }}</th>{% if not mine %}<th scope="col">{{ t("Requester") }}</th>{% endif %}<th scope="col">{{ t("Database") }}</th><th scope="col">{{ t("Operation") }}</th><th scope="col">{{ t("Risk") }}</th><th scope="col">{{ t("State") }}</th><th scope="col">{{ t("Expires") }}</th></tr>
+{% for view in views %}<tr><td><a href="/portal/requests/{{ view.request.id }}">{{ view.request.created_at | when }}</a></td>{% if not mine %}<td>{{ view.requester.display_name }}</td>{% endif %}<td><span class="tag {{ view.environment }}">{{ view.connection_id }}</span></td><td>{{ operation_label(view.plan.operation) }} {{ view.plan.target_objects | join(", ") }}</td><td><span class="tag {{ view.plan.risk_level }}">{{ t("riesgo." ~ view.plan.risk_level) }}</span></td><td><span class="tag {{ view.state.value }}">{{ t("status." ~ view.state.value) }}</span></td><td>{{ view.request.expires_at | when }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="empty">{{ t("There are no requests to show. If you used filters, try changing them.") }}</p>{% endif %}
+</section>
+{% endblock %}

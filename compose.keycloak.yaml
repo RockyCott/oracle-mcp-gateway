@@ -1,0 +1,11 @@
+# Use with compose.yaml when Keycloak runs in infra/keycloak.
+services:
+  app:
+    environment:
+      ORACLE_MCP_OIDC_INTERNAL_REALM_URL: ${ORACLE_MCP_OIDC_INTERNAL_REALM_URL:-http://keycloak:8080/realms/oracle-mcp}
+    networks: [identity]
+
+networks:
+  identity:
+    name: oracle-mcp-gateway-identity
+    external: true

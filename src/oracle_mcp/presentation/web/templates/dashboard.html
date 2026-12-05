@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "components.html" import icon with context %}
+{% block title %}{{ t("Home") }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>{{ t("Hello, {name}", name=user.principal.display_name or "") }}</h1><p class="lead">{{ t("See your accounts, connect an assistant and track your changes here.") }}</p></div><a class="button tonal" href="/portal/clients">{{ t("Connect an assistant") }} {{ icon("arrow") }}</a></div>
+{% if pending %}<div class="notice"><a href="/portal/approvals">{{ t("You have {count} requests waiting for review.", count=pending) }}</a></div>{% endif %}
+{% if not rows %}<div class="alert">{{ t("You do not have permission to use the databases yet. Contact the portal administrator to review your access.") }}</div>{% endif %}
+<dl class="metrics">
+<div><dt>{{ t("Available databases") }}</dt><dd>{{ "%02d" | format(rows | length) }}</dd></div>
+<div><dt>{{ t("Accounts ready to use") }}</dt><dd>{{ "%02d" | format(rows | map(attribute='1.status.value') | select('equalto', 'valid') | list | length) }}</dd></div>
+<div><dt>{{ t("Your assistants' access") }}</dt><dd>{{ "%02d" | format(client_accesses | length) }}</dd></div>
+</dl>
+<section class="panel">
+<div class="section-heading"><h2>{{ t("Your databases") }}</h2><a href="/portal/connections">{{ t("View permissions and limits") }} {{ icon("arrow") }}</a></div>
+<ol class="records">
+{% for connection, account in rows %}
+<li class="record"><span class="record-index" aria-hidden="true">{{ "%02d" | format(loop.index) }}</span><div><h3>{{ connection.display_name }}</h3><p class="muted"><code>{{ connection.id }}</code> · {{ t("Production") if connection.environment.value == "production" else t("Development") }}</p><p>{{ t("Personal account") }}: <span class="tag {{ account.status.value }}">{{ t("status." ~ account.status.value) }}</span>{% if account.oracle_username and account.status.value == "valid" %} {{ account.oracle_username }}{% endif %}</p>{% if connection.environment.value == "production" %}<p class="muted">{{ t("Shared read-only account") }}: {{ t("Available for queries") if shared[connection.id] else t("Not available") }}</p>{% endif %}</div><div class="record-actions"><a class="button quiet" href="/portal/accounts/{{ connection.id }}/link">{{ t("Review account") if account.status.value == "valid" else t("Add account") }}</a></div></li>
+{% endfor %}
+</ol>
+</section>
+<div class="quick-links">
+<a class="quick-link" href="/portal/accounts"><b>{{ t("01 / Add your account") }}</b><span>{{ t("Check which account you use for each database and how long it stays available.") }}</span></a>
+<a class="quick-link" href="/portal/sessions"><b>{{ t("02 / Review your access") }}</b><span>{{ t("Name your assistants and close any sessions you do not recognize.") }}</span></a>
+<a class="quick-link" href="/portal/requests"><b>{{ t("03 / Track your changes") }}</b><span>{{ t("Check whether a request is awaiting review, approved or already executed.") }}</span></a>
+</div>
+<section class="panel"><div class="section-heading"><h2>{{ t("Recent requests") }}</h2><a href="/portal/requests">{{ t("View all requests") }}</a></div>
+{% if requests %}<div class="scroll" role="region" aria-label="{{ t("Recent requests") }}" tabindex="0"><table><thead><tr><th scope="col">{{ t("Created") }}</th><th scope="col">{{ t("Database") }}</th><th scope="col">{{ t("Operation") }}</th><th scope="col">{{ t("State") }}</th></tr></thead><tbody>
+{% for view in requests %}<tr><td><a href="/portal/requests/{{ view.request.id }}">{{ view.request.created_at | when }}</a></td><td>{{ view.connection_id }}</td><td>{{ operation_label(view.plan.operation) }} {{ view.plan.target_objects | join(", ") }}</td><td><span class="tag {{ view.state.value }}">{{ t("status." ~ view.state.value) }}</span></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">{{ t("You do not have any change requests yet.") }} {{ t("Ask your connected assistant to propose a change. You can then review the request here and track its status.") }}</p>{% endif %}</section>
+<section class="panel"><h2>{{ t("Recent activity") }}</h2>
+{% if events %}<div class="scroll" role="region" aria-label="{{ t("Recent activity") }}" tabindex="0"><table><thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Activity") }}</th><th scope="col">{{ t("Database") }}</th><th scope="col">{{ t("Outcome") }}</th></tr></thead><tbody>
+{% for event in events %}<tr><td>{{ event.created_at | when }}</td><td>{{ event_label(event.event_type) }}<details><summary>{{ t("Technical details for support") }}</summary><code>{{ event.event_type }}</code></details></td><td>{{ event.connection_public_id or "—" }}</td><td><span class="tag {{ event.outcome }}">{{ t("status." ~ event.outcome) }}</span></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">{{ t("Your activity will appear here when you start using the portal or your assistant.") }}</p>{% endif %}</section>
+<details class="panel"><summary>{{ t("My account details") }}</summary><dl><dt>{{ t("Sign-in method") }}</dt><dd>{{ t(user.principal.provider.value) }}</dd><dt>{{ t("Service that verifies your account") }}</dt><dd>{{ user.principal.authority }}</dd><dt>{{ t("Your account permissions") }}</dt><dd>{% for role in user.principal.roles | sort if role.startswith("oracle-") %}<span class="tag">{{ role_label(role) }}</span> {% else %}—{% endfor %}</dd></dl></details>
+{% endblock %}

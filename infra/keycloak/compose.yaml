@@ -1,0 +1,75 @@
+# Independent local identity provider. It shares only the external network
+# "oracle-mcp-gateway-identity" with the application stack and has its own database.
+name: oracle-mcp-gateway-keycloak
+
+services:
+  keycloak-db:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?run scripts/bootstrap_local.py first}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - keycloak-data:/var/lib/postgresql/data
+    networks: [internal]
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.7
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: keycloak-db
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run scripts/bootstrap_local.py first}
+      KC_HEALTH_ENABLED: "true"
+      # Browsers and token issuer use the public URL; the application container uses
+      # the backchannel hostname on the shared network.
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      ORACLE_MCP_PUBLIC_BASE_URL: ${ORACLE_MCP_PUBLIC_BASE_URL:-http://localhost:8010}
+      ORACLE_MCP_WEB_CLIENT_SECRET: ${ORACLE_MCP_WEB_CLIENT_SECRET:?run scripts/bootstrap_local.py first}
+      LOCAL_USER_PASSWORD: ${LOCAL_USER_PASSWORD:?run scripts/bootstrap_local.py first}
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=70
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8080}:8080"
+    volumes:
+      - ./realm-export.json:/opt/keycloak/data/import/oracle-mcp-realm.json:ro
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000;
+          printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3;
+          grep -q '"status": "UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    mem_limit: 1g
+    networks:
+      internal: {}
+      identity:
+        aliases: [keycloak]
+    restart: unless-stopped
+
+volumes:
+  keycloak-data:
+
+networks:
+  internal:
+    internal: true
+  identity:
+    name: oracle-mcp-gateway-identity
+    external: true

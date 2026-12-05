@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "components.html" import icon with context %}
+{% block title %}{{ t("Add account") }}{% endblock %}
+{% block content %}
+<h1>{{ t("Add Oracle account") }}</h1>
+<p class="lead">{{ connection.display_name }} · <span class="tag {{ connection.environment.value }}">{{ t("Production") if connection.environment.value == "production" else t("Development") }}</span></p>
+<div class="focused-form">
+<section class="form-context"><p class="eyebrow">{{ t("Personal access") }}</p><h2>{{ t("Work with your account.") }}</h2><p>{{ t("Add your Oracle account to work with the permissions you already have in each database. A shared production account, when available, only allows queries.") }}</p><p class="help muted" id="credential-note">{{ t("When you save, we will check your username and password with one connection attempt. Review them first: repeated failed attempts could lock your Oracle account.") }}</p><p class="muted">{{ t("Enter your Oracle password only in this portal's form. Do not share it in a chat with your assistant.") }}</p></section>
+<div class="workbench"><p class="eyebrow">{{ t("Your account details") }}</p>
+{% if error %}<div class="alert" role="alert" id="credential-error">{{ t("We could not verify your Oracle username and password. Check your details before trying again.") }}</div>{% endif %}
+<form method="post" action="{{ action }}" autocomplete="off" aria-describedby="credential-note{% if error %} credential-error{% endif %}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="username">{{ t("Oracle user") }}</label>
+<input id="username" type="text" name="username" maxlength="128" value="{{ username }}" autocomplete="off" required>
+<label for="password">{{ t("Password") }}</label>
+<input id="password" type="password" name="password" maxlength="1024" autocomplete="off" required{% if error %} aria-invalid="true" aria-describedby="credential-error"{% endif %}>
+<fieldset><legend>{{ t("How long may we store your password?") }}</legend>
+<label class="choice"><input type="radio" name="persistence_mode" value="session" checked><span>{{ t("Only during this session, for up to 1 hour. You will need to add it again afterwards.") if session_hours == 1 else t("Only during this session, for up to {hours} hours. You will need to add it again afterwards.", hours=("%g" | format(session_hours)).replace(".", "," if lang == "es" else ".")) }}</span></label>
+{% if allow_persistent %}<label class="choice"><input type="radio" name="persistence_mode" value="persisted"><span>{{ t("Store with encryption for up to {days} days. I authorize the server to decrypt the password to connect to Oracle on my behalf.", days=persistent_days) }}</span></label>
+{% else %}<p class="muted">{{ t("This portal does not allow storing your password for future sessions.") }}</p>{% endif %}
+</fieldset>
+<button class="primary-action" type="submit">{{ t("Check and save account") }} {{ icon("arrow") }}</button><a class="button quiet" href="/portal/accounts">{{ t("Cancel") }}</a>
+</form></div></div>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% from "components.html" import icon with context %}
+{% block title %}{{ t("Error") }}{% endblock %}
+{% macro body() %}
+<div class="outcome"><div class="outcome-mark" aria-hidden="true">{{ icon("error") }}</div><div><p class="eyebrow">{{ t("Let's check what happened") }}</p><h1>{{ t("We could not complete this step") }}</h1><div class="alert" role="alert">{{ t(message) }}{% if detail %}<details><summary>{{ t("Technical details for support") }}</summary><p>{{ detail }}</p></details>{% endif %}</div><div class="reference"><p class="muted">{{ t("Code") }}: <code>{{ code }}</code></p>{% if correlation_id %}<p class="muted">{{ t("Support reference") }}: <code>{{ correlation_id }}</code></p>{% endif %}</div><p class="help">{{ t("Return to the home page to continue. If you were applying a change, check its status before repeating it. To ask for help, share this page's code and reference with support.") }}</p><a class="button quiet" href="/portal">{{ t("Back to home") }} {{ icon("arrow") }}</a></div></div>
+{% endmacro %}
+{% block public %}{{ body() }}{% endblock %}
+{% block content %}{{ body() }}{% endblock %}

@@ -1,0 +1,15 @@
+# Production deployment: no published port, TLS terminates at the gateway and
+# migrations run as a separate, reviewed step (docker compose run --rm migrate).
+services:
+  migrate:
+    profiles: [migrate]
+  app:
+    environment:
+      ORACLE_MCP_ENVIRONMENT: production
+    depends_on: !reset {}
+    ports: !reset []
+    networks: !override [backend, proxy]
+
+networks:
+  proxy:
+    external: true

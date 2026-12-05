@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header with context %}
+{% block title %}{{ t("Audit") }}{% endblock %}
+{% block content %}
+{{ page_header(t("Audit"), t("Review activity in the portal and through assistants. You can search by date, person or database.")) }}
+<p class="muted">{{ t("Found {total} records. The history does not include query results.", total=total) }}</p>
+<form class="panel filters" method="get">
+<div><label for="since">{{ t("From") }}</label><input id="since" type="date" name="since" value="{{ filters.since }}"></div>
+<div><label for="until">{{ t("Until") }}</label><input id="until" type="date" name="until" value="{{ filters.until }}"></div>
+<div><label for="person">{{ t("Person") }}</label><input id="person" type="text" name="person" value="{{ filters.person }}"></div>
+<div><label for="connection">{{ t("Database") }}</label><select id="connection" name="connection"><option value="">{{ t("All") }}</option>{% for item in connections %}<option value="{{ item.id }}"{% if filters.connection == item.id %} selected{% endif %}>{{ item.id }}</option>{% endfor %}</select></div>
+<div><label for="event">{{ t("Activity") }}</label><input id="event" type="text" name="event" placeholder="query." value="{{ filters.event }}" aria-describedby="event-help"><small id="event-help">{{ t("For example, query. to find queries. Use the code shown in an activity's details.") }}</small></div>
+<div><label for="outcome">{{ t("Outcome") }}</label><select id="outcome" name="outcome"><option value="">{{ t("All") }}</option>{% for item in ("started", "succeeded", "failed", "denied", "executed", "execution_unknown") %}<option value="{{ item }}"{% if filters.outcome == item %} selected{% endif %}>{{ t("status." ~ item) }}</option>{% endfor %}</select></div>
+<div><label for="correlation">{{ t("Support reference") }}</label><input id="correlation" type="text" name="correlation" value="{{ filters.correlation }}"></div>
+<div class="row"><button type="submit">{{ t("Filter") }}</button><button class="quiet" type="submit" name="export" value="csv">{{ t("Download CSV") }}</button><a class="reset" href="/portal/audit">{{ t("Reset filters") }}</a></div>
+</form>
+<section class="panel density-compact">
+{% if events %}<div class="scroll" role="region" aria-label="{{ t("Data table") }}" tabindex="0"><table><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Person") }}</th><th scope="col">{{ t("Activity") }}</th><th scope="col">{{ t("Outcome") }}</th><th scope="col">{{ t("Database") }}</th><th scope="col">{{ t("Account used") }}</th><th scope="col">{{ t("Rows") }}</th><th scope="col">ms</th><th scope="col">{{ t("Detail") }}</th></tr>
+{% for event in events %}<tr><td>{{ event.created_at | when }}</td><td>{{ event.display_name or "—" }}</td><td>{{ event_label(event.event_type) }}<br><code>{{ event.event_type }}</code></td><td><span class="tag {{ event.outcome }}">{{ t("status." ~ event.outcome) }}</span></td><td>{{ event.connection_public_id or "—" }}</td><td>{{ credential_mode_label(event.credential_mode) if event.credential_mode else "—" }}</td><td class="num">{{ event.row_count if event.row_count is not none else "—" }}</td><td class="num">{{ event.duration_ms if event.duration_ms is not none else "—" }}</td><td><details><summary>{{ t("View details") }}</summary><code>{{ event.correlation_id }}</code><br>{% if event.approval_request_id %}<a href="/portal/requests/{{ event.approval_request_id }}">{{ t("Request") }}</a><br>{% endif %}<code>{{ event.details }}</code></details></td></tr>{% endfor %}</table></div>
+<p></p><div class="row between"><span class="muted">{{ t("Page {page} of {pages}", page=page, pages=pages) }}</span><span class="row">
+{% macro pager(n, label) %}<a class="button quiet" href="?{% for key, value in filters.items() %}{{ key }}={{ value | urlencode }}&{% endfor %}page={{ n }}">{{ label }}</a>{% endmacro %}
+{% if page > 1 %}{{ pager(page - 1, t("Previous")) }}{% endif %}{% if page < pages %}{{ pager(page + 1, t("Next")) }}{% endif %}</span></div>
+{% else %}<p class="empty">{{ t("We found no activity matching those filters. Try different dates or reset the search.") }}</p>{% endif %}</section>
+<p class="muted">{{ t("The download includes up to {limit} records. The download itself will also be recorded.", limit=export_limit) }}</p>
+{% endblock %}

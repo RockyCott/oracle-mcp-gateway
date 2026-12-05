@@ -1,0 +1,81 @@
+/* Portal design tokens. Components use semantic roles. */
+:root {
+  color-scheme: light;
+  /* Brand and interaction */
+  --bloom-primary: #A33F30;
+  --bloom-on-primary: #FFFFFF;
+  --bloom-primary-hover: #8C3327;
+  --bloom-primary-pressed: #75291F;
+  --bloom-primary-container: #FBE0D6;
+  --bloom-on-primary-container: #713023;
+  --bloom-brand-soft: #E99B82; /* decorative only unless verified */
+  /* Material-like tonal surfaces */
+  --bloom-background: #FAF6F3;
+  --bloom-surface: #FFFDFC;
+  --bloom-surface-low: #F7F0EC;
+  --bloom-surface-high: #F0E7E2;
+  --bloom-inverse-surface: #302522;
+  --bloom-on-inverse-surface: #FFFDFC;
+  /* Text and outlines */
+  --bloom-on-surface: #302522;
+  --bloom-on-surface-variant: #605653;
+  --bloom-muted: #6B5F5A;
+  --bloom-outline: #897A74;
+  --bloom-outline-variant: #E3D8D2;
+  --bloom-focus: #285D92;
+  --bloom-disabled-container: #EEE8E4;
+  --bloom-on-disabled: #6B5F5A;
+  /* Semantic pairs: foreground/container */
+  --bloom-success: #35623F;
+  --bloom-success-container: #E7F0E3;
+  --bloom-warning: #805018;
+  --bloom-warning-container: #FFF0D8;
+  --bloom-error: #A32E32;
+  --bloom-error-container: #FCE6E5;
+  --bloom-on-error: #FFFFFF;
+  --bloom-info: #315B88;
+  --bloom-info-container: #E7EFFA;
+  --bloom-neutral: #625653;
+  --bloom-neutral-container: #EEE8E4;
+  /* Decorative illustration pigments */
+  --bloom-illustration-peach: #F3B49C;
+  --bloom-illustration-sage: #A7B184;
+  --bloom-illustration-sun: #F4CD89;
+  /* Typography */
+  --bloom-font-heading: "Manrope", "Inter", system-ui, sans-serif;
+  --bloom-font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bloom-font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  /* 4px spacing scale, rem-based */
+  --bloom-space-1: .25rem;
+  --bloom-space-2: .5rem;
+  --bloom-space-3: .75rem;
+  --bloom-space-4: 1rem;
+  --bloom-space-5: 1.25rem;
+  --bloom-space-6: 1.5rem;
+  --bloom-space-8: 2rem;
+  --bloom-space-10: 2.5rem;
+  --bloom-space-12: 3rem;
+  --bloom-space-16: 4rem;
+  --bloom-radius-xs: 4px;
+  --bloom-radius-sm: 8px;
+  --bloom-radius-md: 12px;
+  --bloom-radius-lg: 16px;
+  --bloom-radius-xl: 24px;
+  --bloom-radius-full: 9999px;
+  --bloom-shadow-0: none;
+  --bloom-shadow-1: 0 1px 2px rgb(48 37 34 / 8%), 0 3px 8px rgb(48 37 34 / 4%);
+  --bloom-shadow-2: 0 4px 12px rgb(48 37 34 / 10%), 0 1px 3px rgb(48 37 34 / 6%);
+  --bloom-shadow-3: 0 12px 32px rgb(48 37 34 / 14%), 0 3px 8px rgb(48 37 34 / 6%);
+  --bloom-control-height: 3rem;
+  --bloom-touch-target: 3rem;
+  --bloom-app-bar-height: 4rem;
+  --bloom-sidebar-width: 16rem;
+  --bloom-rail-width: 5rem;
+  --bloom-content-max: 96rem;
+  --bloom-gutter: clamp(1rem, 3vw, 2rem);
+  --bloom-scrim: rgb(48 37 34 / 42%);
+  --bloom-duration-fast: 120ms;
+  --bloom-duration-normal: 200ms;
+  --bloom-duration-slow: 280ms;
+  --bloom-ease: cubic-bezier(.2, 0, 0, 1);
+}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header with context %}
+{% block title %}{{ t("Databases") }}{% endblock %}
+{% block content %}
+{{ page_header(t("Databases"), t("These are the databases you can use. Check what you can do in each one and the query limits.")) }}
+<div class="grid">
+{% for connection in connections %}
+<section class="panel {{ connection.environment.value }}">
+<div class="row between"><h2>{{ connection.display_name }}</h2><span class="tag {{ connection.environment.value }}">{{ t("Production") if connection.environment.value == "production" else t("Development") }}</span></div>
+<p>{{ connection.description }}</p>
+<dl>
+<dt>{{ t("Database") }}</dt><dd><code>{{ connection.id }}</code></dd>
+<dt>{{ t("Account you can use") }}</dt><dd>{{ t("Your personal account or a shared read-only account") if connection.credential_strategy.value == "personal_or_shared_readonly" else t("Personal account only") }}</dd>
+{% if connection.environment.value == "production" %}<dt>{{ t("Shared read-only account") }}</dt><dd>{{ t("Available for queries") if shared[connection.id] else t("Not available") }}</dd>{% endif %}
+<dt>{{ t("Operations") }}</dt><dd>{% for operation in connection.allowed_operations | sort %}{{ operation_label(operation) }}{{ ", " if not loop.last else "" }}{% endfor %}</dd>
+<dt>{{ t("Schemas") }}</dt><dd>{{ connection.allowed_schemas | join(", ") or t("Those allowed by your Oracle account") }}<p class="muted">{{ t("Schemas group tables and other elements within a database.") }}</p></dd>
+<dt>{{ t("Maximum rows per query") }}</dt><dd>{{ limits[connection.id].max_rows }}</dd>
+<dt>{{ t("Time limit per query") }}</dt><dd>{{ limits[connection.id].timeout_seconds }} s</dd>
+<dt>{{ t("Data classification") }}</dt><dd>{{ t(connection.sensitivity) }}</dd>
+<dt>{{ t("Who must approve changes") }}</dt><dd>{{ t("Another authorized person") if connection.approval_required else t("You can confirm your own changes") }}</dd>
+{% if connection.id in reachable %}<dt>{{ t("Connection check") }}</dt><dd><span class="tag {{ 'valid' if reachable[connection.id] else 'invalid' }}">{{ t("The database is reachable over the network") if reachable[connection.id] else t("The database could not be reached") }}</span></dd>{% endif %}
+</dl><p></p>
+<p class="muted">{{ t("This check only tests whether the database can be reached over the network. It does not check your username, password or permissions.") }}</p><a class="button quiet" href="/portal/connections?check={{ connection.id }}">{{ t("Check connection") }}</a>
+</section>
+{% else %}<p class="empty">{{ t("No databases are available with your current permissions. Contact the portal administrator if you need access.") }}</p>{% endfor %}
+</div>
+{% endblock %}

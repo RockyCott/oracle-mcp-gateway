@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ t("Request") }}{% endblock %}
+{% block content %}
+<p class="muted"><a href="/portal/{{ 'requests' if own else 'approvals' }}">{{ t("My requests") if own else t("Approval center") }}</a></p>
+<div class="row between"><h1>{{ operation_label(view.plan.operation) }} {{ view.plan.target_objects | join(", ") }}</h1><span class="tag {{ view.state.value }}">{{ t("status." ~ view.state.value) }}</span></div>
+<ol class="stages" aria-label="{{ t("Change stages") }}">
+<li{% if view.state.value == 'draft' %} aria-current="step"{% endif %}>01 / {{ t("Preparation") }}</li>
+<li{% if view.state.value in ('pending_approval', 'approved', 'rejected') %} aria-current="step"{% endif %}>02 / {{ t("Decision") }}</li>
+<li{% if view.state.value in ('executing', 'executed', 'failed', 'execution_unknown') %} aria-current="step"{% endif %}>03 / {{ t("Execution") }}</li>
+</ol>
+<div class="review-grid">
+<section class="panel review-summary {{ view.environment }}" aria-labelledby="request-summary">
+<h2 id="request-summary">{{ t("Request summary") }}</h2>
+<dl>
+<dt>{{ t("Database") }}</dt><dd><code>{{ view.connection_id }}</code> <span class="tag {{ view.environment }}">{{ t("Production") if production else t("Development") }}</span></dd>
+<dt>{{ t("Requester") }}</dt><dd>{{ view.requester.display_name }}</dd>
+<dt>{{ t("Account used") }}</dt><dd>{{ t("Requester's Oracle account (version {version})", version=view.plan.credential_version) }}</dd>
+<dt>{{ t("Risk") }}</dt><dd><span class="tag {{ view.plan.risk_level }}">{{ t("riesgo." ~ view.plan.risk_level) }}</span></dd>
+<dt>{{ t("Justification") }}</dt><dd>{{ view.plan.justification }}</dd>
+<dt>{{ t("Rows that may change") }}</dt><dd>{{ data.impact.get("estimated_rows") if data.impact.get("estimated_rows") is not none else "—" }} <span class="muted">{{ t(data.impact.get("estimate_note") or "") }}</span></dd>
+<dt>{{ t("Maximum rows that may change") }}</dt><dd>{{ data.max_affected_rows if data.max_affected_rows is not none else t("Not specified") }}</dd>
+<dt>{{ t("Created") }}</dt><dd>{{ view.request.created_at | when }}</dd>
+<dt>{{ t("Expires") }}</dt><dd>{{ view.request.expires_at | when }}</dd>
+<dt>{{ t("Change content identifier") }}</dt><dd><code>{{ data.fingerprint }}</code><p class="muted">{{ t("This identifies the exact content of the request. If it changes, a new approval is needed.") }}</p></dd>
+</dl>
+</section>
+<div class="review-main">
+<section class="panel"><h2>{{ t("SQL statement for this change") }}</h2><p>{{ t("Check that this statement and its values match the change that is needed.") }}</p><pre>{{ view.plan.sql_text }}</pre>
+{% if view.plan.bind_parameters %}<details><summary>{{ t("View the values for this change (may be sensitive)") }}</summary><div class="scroll" role="region" aria-label="{{ t("Data table") }}" tabindex="0"><table><tr><th scope="col">{{ t("Name") }}</th><th scope="col">{{ t("Value") }}</th></tr>{% for name, value in view.plan.bind_parameters | dictsort %}<tr><td><code>:{{ name }}</code></td><td><code>{{ value if value is not none else "NULL" }}</code></td></tr>{% endfor %}</table></div></details>{% endif %}
+{% for warning in data.impact.get("warnings", []) %}<div class="alert warning">{{ t(warning) }}</div>{% endfor %}
+</section>
+{% if data.execution %}<section class="panel"><h2>{{ t("Execution") }}</h2><dl><dt>{{ t("Outcome") }}</dt><dd><span class="tag {{ data.execution.status }}">{{ t("status." ~ data.execution.status) }}</span></dd><dt>{{ t("Affected rows") }}</dt><dd>{{ data.execution.affected_rows if data.execution.affected_rows is not none else "—" }}</dd>{% if data.execution.error %}<dt>{{ t("Error") }}</dt><dd><code>{{ data.execution.error }}</code></dd>{% endif %}<dt>{{ t("Support reference") }}</dt><dd><code>{{ data.execution.correlation_id }}</code></dd></dl></section>{% endif %}
+{% if view.decisions %}<section class="panel"><h2>{{ t("Decisions") }}</h2><div class="scroll" role="region" aria-label="{{ t("Data table") }}" tabindex="0"><table><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Person") }}</th><th scope="col">{{ t("Decision") }}</th><th scope="col">{{ t("Reason") }}</th></tr>{% for decision, person in view.decisions %}<tr><td>{{ decision.decided_at | when }}</td><td>{{ person.display_name }}</td><td><span class="tag {{ decision.decision }}">{{ t("status." ~ decision.decision) }}</span></td><td>{{ decision.reason or "—" }}</td></tr>{% endfor %}</table></div></section>{% endif %}
+{% if view.state.value == "pending_approval" and can_decide %}
+<section class="decision"><h2>{{ t("Review and decide") }}</h2>
+<p>{{ t("Review the database, statement and values before deciding. Approval lets the requester execute this exact change once. Approving here does not modify the database.") }}</p>
+<form method="post" action="/portal/requests/{{ view.request.id }}/decide" data-confirm="{{ t("Save this decision? Review the details before continuing.") }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="reason">{{ t("Explain your decision (required if you reject the change)") }}</label><textarea id="reason" name="reason" maxlength="2000" aria-describedby="reason-help"></textarea><p class="muted" id="reason-help">{{ t("Use at least 5 characters if you reject the change so the requester knows what to review.") }}</p>
+<p></p><div class="row"><button type="submit" name="decision" value="approve">{{ t("Approve") }}</button><button class="danger" type="submit" name="decision" value="reject">{{ t("Reject") }}</button></div>
+</form></section>
+{% elif view.state.value == "pending_approval" and own %}<p class="muted">{{ t("This request needs review by another authorized person. You cannot approve your own request.") }}</p>{% endif %}
+{% if own and view.state.value == "approved" %}<p class="muted">{{ t("Your request is approved, but the change has not run yet. Return to your assistant and ask it to execute the change with execute_approved_change.") }}{% if production and not execution_enabled %} {{ t("Running production changes is disabled in this portal.") }}{% endif %}</p>{% endif %}
+{% if own and view.state.value in ("draft", "pending_approval", "approved") %}<div class="row">
+{% if view.state.value == "draft" %}<form method="post" action="/portal/requests/{{ view.request.id }}/submit"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">{{ t("Submit for approval") }}</button></form>{% endif %}
+<form method="post" action="/portal/requests/{{ view.request.id }}/cancel" data-confirm="{{ t("Cancel this request? You will no longer be able to execute it; if you still need the change, you will have to prepare a new request.") }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger" type="submit">{{ t("Cancel request") }}</button></form></div>{% endif %}
+{% if view.state.value == "execution_unknown" and can("connection_manage") %}
+<section class="panel"><h2>{{ t("Confirm what happened to the change") }}</h2><p>{{ t("We cannot tell for certain whether the change was applied. Check directly in Oracle before recording the result here. Do not execute it again: you could apply it twice.") }}</p>
+<form method="post" action="/portal/requests/{{ view.request.id }}/reconcile" data-confirm="{{ t("Save this result? Confirm that you have checked what happened in Oracle. This will not execute the change.") }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="rec">{{ t("Describe how you checked the result") }}</label><textarea id="rec" name="reason" minlength="10" maxlength="2000" required aria-describedby="reconciliation-help"></textarea><p class="muted" id="reconciliation-help">{{ t("Describe the check using at least 10 characters. Saving this result does not execute the change.") }}</p><p></p>
+<div class="row"><button type="submit" name="outcome" value="executed">{{ t("It was applied") }}</button><button class="danger" type="submit" name="outcome" value="failed">{{ t("It was not applied") }}</button></div></form></section>{% endif %}
+</div>
+</div>
+{% endblock %}
