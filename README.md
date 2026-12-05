@@ -1,5 +1,13 @@
 # Oracle MCP Gateway
 
+<p align="center">
+  <img
+    src="docs/assets/oracle-mcp-gateway.png"
+    alt="Oracle MCP Gateway - AI assistants connected to Oracle DB"
+    width="100%"
+  />
+</p>
+
 **One MCP endpoint for multiple Oracle databases and multiple users.**
 
 Connect an AI assistant to an allowlisted set of Oracle databases. Each user
