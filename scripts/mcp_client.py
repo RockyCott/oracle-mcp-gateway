@@ -83,7 +83,9 @@ def parser() -> argparse.ArgumentParser:
 def state_directory() -> Path:
     configured = os.environ.get("ORACLE_MCP_CLIENT_STATE_DIR")
     return (
-        Path(configured).expanduser() if configured else Path.home() / ".config/oracle-mcp/client"
+        Path(configured).expanduser()
+        if configured
+        else Path.home() / ".config/oracle-mcp-gateway/client"
     )
 
 

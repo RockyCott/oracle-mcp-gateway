@@ -78,7 +78,7 @@ def main() -> int:
     except BaseException as exc:
         print(f"Connection check failed: {safe_failure(exc)}")
         return 2
-    print("DNS y TCP: correcto")
+    print("DNS and TCP checks passed.")
     print("Authentication and SELECT 1 FROM DUAL succeeded")
     print(f"Oracle version: {result.server_version}")
     print(f"Tiempo: {result.elapsed_seconds:.3f} s")

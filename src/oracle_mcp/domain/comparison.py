@@ -87,10 +87,10 @@ def propose_migration(diff: TableDiff, source: dict[str, Any]) -> list[str]:
         )
         if not item["nullable"] and not item["default"]:
             statements.append(
-                f"-- {name}: NOT NULL sin DEFAULT falla si la tabla destino tiene filas."
+                f"-- {name}: NOT NULL without DEFAULT fails on a populated target table."
             )
     for name in diff.sections["columns"]["only_in_target"]:
-        statements.append(f"-- {name}: solo existe en el destino; no se propone eliminarla.")
+        statements.append(f"-- {name}: Exists only in the target. Review before removing it.")
     for change in diff.sections["columns"]["different"]:
         name, before, after = change["name"], change["target"], change["source"]
         if before["type"] != after["type"]:
@@ -100,20 +100,20 @@ def propose_migration(diff: TableDiff, source: dict[str, Any]) -> list[str]:
             )
         if before["nullable"] != after["nullable"]:
             statements.append(
-                f"-- {name}: nulabilidad distinta "
-                f"(origen {_nullable(after)}, destino {_nullable(before)})."
+                f"-- {name}: Nullability differs "
+                f"(source {_nullable(after)}, target {_nullable(before)})."
             )
         if before["default"] != after["default"]:
-            statements.append(f"-- {name}: DEFAULT distinto; review manualmente.")
+            statements.append(f"-- {name}: DEFAULT differs. Review manually.")
     for section in ("constraints", "indexes", "triggers"):
         for kind, label in (
-            ("only_in_source", "falta en el destino"),
-            ("only_in_target", "solo existe en el destino"),
+            ("only_in_source", "is missing in the target"),
+            ("only_in_target", "exists only in the target"),
         ):
             for name in diff.sections[section][kind]:
                 statements.append(f"-- {section}: {name} {label}.")
         for change in diff.sections[section]["different"]:
-            statements.append(f"-- {section}: {change['name']} difiere.")
+            statements.append(f"-- {section}: {change['name']} differs.")
     return statements
 
 
