@@ -1,0 +1,17 @@
+# Combine with compose.keycloak.yaml for local identity. Start the Oracle services from
+# infra/testing/compose.yaml first. Production execution stays disabled by default.
+services:
+  migrate:
+    volumes:
+      - ./infra/testing/connections.synthetic.yaml:/app/config/connections.runtime.yaml:ro
+  app:
+    volumes:
+      - ./infra/testing/connections.synthetic.yaml:/app/config/connections.runtime.yaml:ro
+    networks: [synthetic]
+
+networks:
+  synthetic:
+    # Keep the platform's PostgreSQL hostname unambiguous: only Oracle targets
+    # join this network, never the E2E PostgreSQL or application services.
+    name: oracle-mcp-gateway-synthetic-targets
+    external: true

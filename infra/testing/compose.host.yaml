@@ -1,0 +1,9 @@
+# Publishes the synthetic databases on loopback so the application can run on the host:
+# docker compose -f infra/testing/compose.yaml -f infra/testing/compose.host.yaml ...
+services:
+  postgres:
+    ports: ["127.0.0.1:55442:5432"]
+  oracle-develop:
+    ports: ["127.0.0.1:15211:1521"]
+  oracle-production:
+    ports: ["127.0.0.1:15212:1521"]

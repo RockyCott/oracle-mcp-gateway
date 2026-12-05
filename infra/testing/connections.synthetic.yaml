@@ -1,0 +1,35 @@
+# Synthetic targets used only by the disposable end-to-end environment.
+connections:
+  - id: oracle-develop
+    display_name: Oracle Development (synthetic)
+    description: Disposable container with synthetic data
+    environment: develop
+    host: oracle-develop
+    port: 1521
+    service_name: FREEPDB1
+    credential_strategy: personal
+    enabled: true
+    authentication_enabled: true
+    allowed_schemas: [ACADEMIC]
+    allowed_operations: [metadata, read, change_request]
+    query_timeout_seconds: 10
+    max_rows: 100
+    approval_required: false
+    sensitivity: synthetic
+  - id: oracle-production
+    display_name: Oracle Production (synthetic)
+    description: Disposable container with synthetic data
+    environment: production
+    host: oracle-production
+    port: 1521
+    service_name: FREEPDB1
+    credential_strategy: personal_or_shared_readonly
+    enabled: true
+    authentication_enabled: false
+    allowed_schemas: [ACADEMIC]
+    restricted_objects: [ACADEMIC.SALARIES]
+    allowed_operations: [metadata, read, change_request]
+    query_timeout_seconds: 10
+    max_rows: 50
+    approval_required: true
+    sensitivity: synthetic

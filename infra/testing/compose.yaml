@@ -1,0 +1,104 @@
+# Disposable end-to-end environment: synthetic data, no volumes, loopback ports only.
+# Run it with scripts/run_e2e.py. Every credential here is public and synthetic.
+name: oracle-mcp-gateway-e2e
+
+x-app: &app
+  image: oracle-mcp-gateway:${ORACLE_MCP_IMAGE_TAG:-local}
+  volumes:
+    - ./connections.synthetic.yaml:/app/config/connections.runtime.yaml:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+    oracle-develop:
+      condition: service_healthy
+    oracle-production:
+      condition: service_healthy
+  read_only: true
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+  cap_drop: [ALL]
+  mem_limit: 768m
+
+x-environment: &environment
+  ORACLE_MCP_ENVIRONMENT: development
+  # Writes to "production" here only reach the disposable synthetic container.
+  ORACLE_MCP_ENABLE_PRODUCTION_EXECUTION: "true"
+  ORACLE_MCP_CONNECTIONS_CONFIG_PATH: /app/config/connections.runtime.yaml
+  ORACLE_MCP_ENCRYPTION_KEYS: ${E2E_ENCRYPTION_KEYS:?use scripts/run_e2e.py}
+  ORACLE_MCP_WEB_SESSION_SECRET: synthetic-e2e-session-secret-0123456789abcdef
+  ORACLE_MCP_PROD_SHARED_ENABLED: "true"
+  ORACLE_MCP_PROD_SHARED_USERNAME: MCP_READONLY
+  ORACLE_MCP_PROD_SHARED_PASSWORD: Synthetic_shared_1
+  ORACLE_MCP_RATE_LIMIT: "10000"
+  ORACLE_MCP_METRICS_TOKEN: synthetic-e2e-metrics-token
+  ORACLE_MCP_ORACLE_ROLE_MAPPINGS: ADA=oracle-developer|oracle-production-user,ALAN=oracle-approver|oracle-auditor
+  ORACLE_MCP_ALLOWED_HOSTS: localhost,127.0.0.1
+
+services:
+  postgres:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_USER: synthetic
+      POSTGRES_PASSWORD: synthetic
+      POSTGRES_DB: keycloak_mode
+    command: ["postgres", "-c", "fsync=off"]
+    volumes:
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synthetic -d keycloak_mode"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [e2e]
+
+  oracle-develop: &oracle
+    image: gvenzl/oracle-free:23.26.0-slim-faststart
+    environment:
+      ORACLE_PASSWORD: Synthetic_admin_1
+    volumes:
+      - ./oracle-develop:/container-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    networks: [e2e, targets]
+
+  oracle-production:
+    <<: *oracle
+    volumes:
+      - ./oracle-production:/container-entrypoint-initdb.d:ro
+
+  app-keycloak:
+    <<: *app
+    command: ["sh", "-c", "alembic upgrade head && exec /app/entrypoint.sh"]
+    environment:
+      <<: *environment
+      ORACLE_MCP_AUTH_PROVIDER: keycloak
+      ORACLE_MCP_PUBLIC_BASE_URL: http://localhost:8011
+      ORACLE_MCP_ALLOWED_ORIGINS: http://localhost:8011
+      ORACLE_MCP_DATABASE_URL: postgresql+asyncpg://synthetic:synthetic@postgres:5432/keycloak_mode
+      ORACLE_MCP_OIDC_REALM_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8080}/realms/oracle-mcp
+      ORACLE_MCP_OIDC_INTERNAL_REALM_URL: http://keycloak:8080/realms/oracle-mcp
+      ORACLE_MCP_WEB_CLIENT_SECRET: ${ORACLE_MCP_WEB_CLIENT_SECRET:?start infra/keycloak first}
+    ports: ["127.0.0.1:8011:8000"]
+    networks: [e2e, identity]
+
+  app-oracle:
+    <<: *app
+    command: ["sh", "-c", "alembic upgrade head && exec /app/entrypoint.sh"]
+    environment:
+      <<: *environment
+      ORACLE_MCP_AUTH_PROVIDER: oracle
+      ORACLE_MCP_PUBLIC_BASE_URL: http://localhost:8012
+      ORACLE_MCP_ALLOWED_ORIGINS: http://localhost:8012
+      ORACLE_MCP_DATABASE_URL: postgresql+asyncpg://synthetic:synthetic@postgres:5432/oracle_mode
+    ports: ["127.0.0.1:8012:8000"]
+    networks: [e2e]
+
+networks:
+  e2e:
+  targets:
+    name: oracle-mcp-gateway-synthetic-targets
+  identity:
+    name: oracle-mcp-gateway-identity
+    external: true
