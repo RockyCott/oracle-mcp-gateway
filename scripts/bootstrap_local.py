@@ -4,13 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import secrets
 import shutil
 import subprocess
 from pathlib import Path
-
-from cryptography.fernet import Fernet
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRETS = ROOT / "secrets"
@@ -41,13 +40,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8010)
     parser.add_argument("--keycloak-port", type=int, default=8080)
+    parser.add_argument(
+        "--auth-provider", choices=("local", "oracle", "keycloak"), default="keycloak"
+    )
     arguments = parser.parse_args()
 
     SECRETS.mkdir(mode=0o700, exist_ok=True)
     os.chmod(SECRETS, 0o700)
     password = secret("postgres_password", secrets.token_urlsafe(24))
     secret("database_url", f"postgresql+asyncpg://oracle_mcp:{password}@postgres:5432/oracle_mcp")
-    secret("encryption_keys", f"local-1:{Fernet.generate_key().decode()}")
+    encryption_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
+    secret("encryption_keys", f"local-1:{encryption_key}")
     secret("web_session_secret", secrets.token_urlsafe(48))
     web_client = secret("web_client_secret", secrets.token_urlsafe(32))
     secret("metrics_token", secrets.token_urlsafe(32))
@@ -76,6 +79,16 @@ def main() -> int:
     if not registry.exists():
         shutil.copyfile(ROOT / "config/connections.example.yaml", registry)
         print("Created config/connections.local.yaml: register your Oracle targets there.")
+    personal_settings = (
+        (
+            "ORACLE_MCP_LOCAL_CONNECTION_ID=oracle-develop",
+            "ORACLE_MCP_LOCAL_USERNAME=",
+            "ORACLE_MCP_LOCAL_PASSWORD=",
+            f"ORACLE_MCP_LOCAL_MCP_TOKEN={secrets.token_urlsafe(32)}",
+        )
+        if arguments.auth_provider == "local"
+        else ()
+    )
     created = write_private(
         ROOT / ".env",
         "\n".join(
@@ -84,16 +97,17 @@ def main() -> int:
                 f"ORACLE_MCP_HTTP_PORT={arguments.port}",
                 f"ORACLE_MCP_PUBLIC_BASE_URL={base_url}",
                 f"ORACLE_MCP_ALLOWED_ORIGINS={base_url}",
-                "ORACLE_MCP_AUTH_PROVIDER=keycloak",
+                f"ORACLE_MCP_AUTH_PROVIDER={arguments.auth_provider}",
                 f"ORACLE_MCP_OIDC_REALM_URL={realm}",
                 "ORACLE_MCP_CONNECTIONS_CONFIG_HOST_PATH=./config/connections.local.yaml",
                 "ORACLE_MCP_PROD_SHARED_ENABLED=false",
+                *personal_settings,
                 "",
             )
         ),
     )
     docker = shutil.which("docker")
-    if docker:
+    if docker and arguments.auth_provider == "keycloak":
         subprocess.run(  # noqa: S603
             [docker, "network", "create", "oracle-mcp-gateway-identity"],
             capture_output=True,
@@ -101,6 +115,8 @@ def main() -> int:
         )
     print("Created .env." if created else "Kept the existing .env.")
     print("Local secrets are ready in secrets/ and infra/keycloak/.env (never commit them).")
+    if created and arguments.auth_provider == "local":
+        print("Set ORACLE_MCP_LOCAL_USERNAME and ORACLE_MCP_LOCAL_PASSWORD in .env.")
     return 0
 
 
