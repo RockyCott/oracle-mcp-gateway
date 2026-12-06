@@ -1,51 +1,150 @@
 # Configuration and operations
 
-## Configure targets
+## Portal pages
 
-Start from [the example registry](../config/connections.example.yaml). The
-bootstrap script copies it to `config/connections.local.yaml`. Set
-`ORACLE_MCP_CONNECTIONS_CONFIG_HOST_PATH` to the registry mounted by Compose,
-or `ORACLE_MCP_CONNECTIONS_CONFIG_PATH` when running directly on the host.
-Each destination controls its driver, credential strategy, allowed schemas,
-operation categories, timeouts and query size. Keep real descriptors and
-secrets in local, untracked files.
+Open the gateway's public base URL, then **Open the portal**. With the default
+local port, the dashboard is [http://localhost:8010/portal](http://localhost:8010/portal).
+In a team deployment, use the HTTPS origin instead. The portal signs in
+through Keycloak or Oracle-backed OAuth, depending on the server mode.
+Personal mode uses operator settings and the MCP bearer.
 
-Use `ORACLE_MCP_DATABASE_URL` for the application PostgreSQL database and
-`ORACLE_MCP_ENCRYPTION_KEYS` for the credential keyring. Compose mounts
-generated values under `/run/secrets`. Sensitive settings such as passwords,
-encryption keys and the personal bearer accept a `_FILE` setting. Keep
-encryption keys separate from PostgreSQL backups.
+| Page | Use it to |
+| --- | --- |
+| `/portal` | See your connections, linked accounts, recent requests, and recent client use. |
+| `/portal/connections` | Inspect registered targets and limits, and run a TCP reachability check on a visible target. |
+| `/portal/accounts` | Link, reauthenticate, revoke, or remove your Oracle account for an authorized target. |
+| `/portal/sessions` | Review browser sessions and observed MCP client access. Revoke supported sessions or use the Keycloak account link for Keycloak sign-ins. |
+| `/portal/requests` | Review your change requests and their status. |
+| `/portal/approvals` | Review pending changes if your role allows it. |
+| `/portal/admin` | Manage gateway users and roles or revoke user access as an administrator. |
+| `/portal/audit` | Filter audit events with an audit role. |
 
-```bash
-uv run python scripts/validate_config.py
-curl -fsS http://localhost:8010/readyz
+To change a target's hostname, listener port, service, schema policy,
+or limits, edit the registry and restart `app`. The connections page
+reports the active registry. To change the Keycloak user or OAuth
+registration, use your realm's administration console.
+
+## Configure Oracle targets
+
+The bootstrap script copies [the example registry](../config/connections.example.yaml)
+to `config/connections.local.yaml`. In Compose, set
+`ORACLE_MCP_CONNECTIONS_CONFIG_HOST_PATH` to the local file to mount.
+When running Python directly, set `ORACLE_MCP_CONNECTIONS_CONFIG_PATH`.
+Keep private descriptors in untracked files. The YAML has no password fields.
+
+| Setting in a target | Example and use |
+| --- | --- |
+| `id` | `oracle-develop`. The stable ID clients pass explicitly. Keep it stable for existing account links. |
+| `environment` | `develop` or `production`. Determines gateway role checks. |
+| `host`, `port` | `oracle-dev.example.com`, `1521`. The Oracle listener as seen from the container. |
+| `service_name` or `sid` | Choose exactly one, as provided by the DBA. For a pluggable database, use its service name. |
+| `enabled`, `authentication_enabled` | Only enabled targets are available. A trusted development target can be an Oracle login authority. |
+| `driver_mode`, `tls` | The stock image uses the Thin driver. Set `tls: true` for TCPS. |
+| `allowed_schemas`, `restricted_objects` | Schema allowlist and optional object restrictions. Use explicit allowed schemas in production. |
+| `allowed_operations` | Select from `metadata`, `read`, and `change_request`. Default to the minimum categories needed. |
+| `credential_strategy` | `personal` or `personal_or_shared_readonly`. Shared mode also needs deployment-level enablement and a read-only account. |
+| `approval_required` | Must be true for a production target. |
+| `query_timeout_seconds`, `connection_timeout_seconds`, `max_rows`, `max_response_bytes`, `max_concurrency` | Per-target bounds for connection and query work. |
+
+The base Compose example reserves `oracle-develop` and `oracle-production`
+IDs for team-mode config validation. Keep the unused production entry
+disabled. Additional targets can have their own IDs and policies.
+Changing a physical descriptor can quarantine stored credentials. Check
+**My Oracle accounts** after changing a target.
+
+### Oracle network and TLS
+
+Verify the listener is reachable from the actual app network. If the
+database listener is on your Docker host, use `host.docker.internal` on
+Docker Desktop. With Docker Engine on Linux, use the override below if needed.
+
+```yaml
+services:
+  app:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 ```
 
-## Read and compare
+For a TLS listener, set `tls: true` and its TCPS port. Use
+`ssl_server_cert_dn` when your DBA requires a specific server certificate
+DN. If using an Oracle wallet, mount the wallet read-only in the gateway
+and set `wallet_location` to the **container path**. Request the appropriate
+wallet and client configuration from the DBA. Wallet files and certificate
+trust material are deployment inputs. Thick mode needs an Oracle Client
+installation, a process-level `ORACLE_MCP_ORACLE_DRIVER_MODE=thick` setting,
+and the client libraries available to the process. The stock Compose
+image uses Thin mode. [python-oracledb connection handling](https://python-oracledb.readthedocs.io/en/latest/user_guide/connection_handling.html)
 
-Use `list_connections` to find targets. The other tools accept an explicit
-connection ID. SQL is parsed, checked against the read policy, executed within
-a read-only transaction and bounded by server and target limits. Comparison
-uses the independently authorized connection for each side. Generated SQL
-is a proposal for review.
+## Configuration reference
 
-## Approved changes
+Host Python reads `.env`, and exported variables take precedence. Docker
+Compose uses `.env` for interpolation and injects the settings it explicitly
+lists. A configured `*_FILE` takes precedence over the corresponding
+direct value. Bootstrap creates files with secrets in a private directory.
 
-1. Call `prepare_change` to validate the statement and inspect the request.
-2. Call `request_approval` and open the approval page in the portal.
-3. An authorized reviewer makes the browser decision. Production decisions
-   require a different reviewer from the requester.
-4. Call `execute_approved_change` once with the approved request ID.
-5. If the outcome is unknown, verify it in Oracle before taking further action.
+| Where | Value |
+| --- | --- |
+| `.env` | `ORACLE_MCP_AUTH_PROVIDER`, `ORACLE_MCP_ENVIRONMENT`, `ORACLE_MCP_HTTP_PORT`, `ORACLE_MCP_PUBLIC_BASE_URL`, allowed hosts, origins, proxy IPs, and OIDC settings. |
+| `.env` for personal mode | `ORACLE_MCP_LOCAL_CONNECTION_ID`, `ORACLE_MCP_LOCAL_USERNAME`, `ORACLE_MCP_LOCAL_PASSWORD`, and `ORACLE_MCP_LOCAL_MCP_TOKEN`. |
+| `.env` for direct Oracle OAuth | `ORACLE_MCP_ORACLE_AUTH_CONNECTION_IDS`, `ORACLE_MCP_ORACLE_ROLE_MAPPINGS`, and optional `ORACLE_MCP_ORACLE_ADMIN_USERNAMES`. |
+| `secrets/database_url`, `secrets/postgres_password` | Gateway PostgreSQL URL using `postgresql+asyncpg` and password for the bundled PostgreSQL. Oracle listener addresses go in the registry. |
+| `secrets/encryption_keys` | Versioned Fernet key ring, such as `current:<key>,previous:<key>`. Keep old keys needed for retained records. |
+| `secrets/web_session_secret`, `secrets/web_client_secret` | The portal's signing secret and its confidential Keycloak client's secret. |
+| `secrets/prod_shared_username`, `secrets/prod_shared_password` | Optional shared Oracle read-only credentials. Leave these empty and `ORACLE_MCP_PROD_SHARED_ENABLED=false` unless you intend to enable this policy. |
+| `secrets/metrics_token` | Optional bearer for the operator-only `/metrics` endpoint. |
+| `infra/keycloak/.env` | Local Keycloak admin, demo user, and identity database secrets. |
+| `ORACLE_MCP_CLIENT_STATE_DIR` | Optional host-only location for the bundled OAuth client's local state. Use a different directory for each user or test realm. |
 
-Production execution is disabled by default. The execute path revalidates
-the request fingerprint, credential version, target, approval and SQL policy.
-Audit persistence is required for execution.
+The sample [.env.example](../.env.example) lists direct settings. The
+[settings source](../src/oracle_mcp/config/settings.py) lists limits and TTLs.
+When using Compose, pass settings absent from the base service environment
+through a deliberate override. Never share unredacted `docker compose config`
+output. Use `docker compose config --quiet` for a syntax check.
 
-## Maintain the deployment
+To validate the deployed file mounts without connecting to external services,
+run the command below after building the migration image.
 
-Run Alembic migrations once before starting each new version. Back up the
-database and maintain the decryption keyring before a schema or key change.
-Keep access logs free of URLs that carry browser capability tokens. When
-changing a target descriptor, reconcile its existing credentials since
-previously validated bindings may be invalidated.
+```bash
+docker compose run --rm --no-deps migrate python scripts/validate_config.py
+```
+
+## Run Python on the host
+
+Use this for development or IDE debugging. Provide a PostgreSQL database
+reachable from the host and stop the Compose app first if it occupies
+your chosen port. Run from the repository root.
+
+```bash
+uv sync --frozen --all-groups
+export ORACLE_MCP_CONNECTIONS_CONFIG_PATH=config/connections.local.yaml
+export ORACLE_MCP_DATABASE_URL='postgresql+asyncpg://user:URL_PASSWORD@127.0.0.1:5432/oracle_mcp'
+export ORACLE_MCP_ENCRYPTION_KEYS_FILE="$PWD/secrets/encryption_keys"
+export ORACLE_MCP_WEB_SESSION_SECRET_FILE="$PWD/secrets/web_session_secret"
+export ORACLE_MCP_WEB_CLIENT_SECRET_FILE="$PWD/secrets/web_client_secret"
+uv run --frozen python scripts/validate_config.py
+uv run --frozen alembic upgrade head
+uv run --frozen uvicorn oracle_mcp.main:app --host 127.0.0.1 --port 8010 --reload
+```
+
+Replace the PostgreSQL URL and configure `.env` for your chosen mode and
+public URL. The files under `secrets/` come from bootstrap.
+For host Python, use a registry and Oracle addresses reachable from the host.
+Keycloak hosted locally can use its public local issuer directly.
+
+## Maintenance
+
+- Use `/healthz` to see that the app responds and `/readyz` to check gateway
+  PostgreSQL and registry sync. Run a query on an approved target to verify
+  Oracle credentials and grants.
+- Use the correlation ID in structured results, response headers, and logs to
+  investigate a request. Audit events in PostgreSQL are separate from logs
+  and `/metrics`. Scrape metrics only from a trusted network with the
+  configured bearer. Review filter and retention requirements before sharing
+  audit data.
+- Run Alembic before using a new image and protect database backups along
+  with their encryption key history. For key rotation review
+  [the rotation command](../scripts/rotate_encryption_keys.py). Verify a new
+  key is active before retiring keys used by retained tokens and credentials.
+- Changes that need approval use the [browser workflow](usage.md#review-a-change).
+  For an unknown execution outcome, verify Oracle and reconcile in the portal
+  before attempting a replacement operation.

@@ -18,3 +18,9 @@ Add regression coverage when changing an authorization or persistence
 boundary. Avoid real data, connection descriptors, passwords and tokens in
 commits, issues or debug output. Follow the [security policy](SECURITY.md)
 for private vulnerability reports.
+
+See [operations](docs/operations.md#run-python-on-the-host) for running the
+app from an IDE. For MCP changes, test the existing tool result and any
+resource fallback with the same identity and target policy. Update
+[the skills and usage guide](docs/usage.md#use-the-bundled-agent-skills)
+when changing the procedures or tool contracts they reference.

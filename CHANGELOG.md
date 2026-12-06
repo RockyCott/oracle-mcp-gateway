@@ -10,3 +10,7 @@
   comparison and browser-approved changes.
 - Include disposable PostgreSQL, Oracle Free and Keycloak fixtures for local
   development and acceptance testing.
+- Pin FastMCP 4.2.7 and publish three Oracle workflow skills.
+- Add an authorized connection-capabilities resource with a tool fallback.
+- Generate personal setup settings with standard-library Python, add a bearer
+  smoke client, and use app readiness in Compose.

@@ -4,8 +4,8 @@ Run the repository bootstrap script to generate the private environment and
 create the identity network. Start the local service from the repository root.
 
 ```bash
-uv run python scripts/bootstrap_local.py
-docker compose -f infra/keycloak/compose.yaml up -d --wait
+python3 scripts/bootstrap_local.py --auth-provider keycloak
+docker compose --env-file infra/keycloak/.env -f infra/keycloak/compose.yaml up -d --wait
 ```
 
 The console is available at `http://localhost:8080/admin/` with username

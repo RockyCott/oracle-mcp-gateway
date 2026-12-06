@@ -13,8 +13,8 @@ uv run python scripts/run_integration_tests.py
 Start the local Keycloak realm before running acceptance tests.
 
 ```bash
-uv run python scripts/bootstrap_local.py
-docker compose -f infra/keycloak/compose.yaml up -d --wait
+python3 scripts/bootstrap_local.py --auth-provider keycloak
+docker compose --env-file infra/keycloak/.env -f infra/keycloak/compose.yaml up -d --wait
 uv run python scripts/run_e2e.py
 ```
 
