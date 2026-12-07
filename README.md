@@ -10,8 +10,8 @@
 
 **One MCP endpoint for multiple Oracle databases and multiple users.**
 
-Connect an AI assistant to an allowlisted set of Oracle databases. Each user
-works under their own database credentials. Administrators can review access
+Connect an AI assistant to an allowlisted set of Oracle databases. Users can link
+their own database credentials. Shared read-only access is optional. Administrators can review access
 and audit events in a web portal. SQL reads run inside read-only transactions,
 and changes use a separate approval workflow.
 
@@ -34,63 +34,71 @@ flowchart LR
   Gateway --> Production[("Oracle production")]
 ```
 
-## Try it with synthetic data
+## Choose a setup
 
-You need Python 3.12, [uv](https://docs.astral.sh/uv/) and Docker with Compose.
-The lab runs on loopback and uses disposable Oracle Free targets.
+| I want to… | Mode | First step |
+| --- | --- | --- |
+| Run it on my computer with my own Oracle account | `local` | [Start one read-only gateway](docs/getting-started.md#personal-mode-with-your-oracle-account). |
+| Let several users sign in with their Oracle accounts, without Keycloak | `oracle` | [Enable Oracle-backed browser sign-in](docs/authentication.md#oracle-backed-oauth). |
+| Try a multi-user setup without using real data | `keycloak` | [Run the synthetic lab](docs/getting-started.md#try-the-synthetic-lab). |
+| Deploy for a team with centralized sign-in | `keycloak` | [Deploy over HTTPS](docs/deployment.md) and [onboard users](docs/authentication.md#onboard-and-offboard-users). |
 
-```bash
-uv sync --all-groups --frozen
-uv run python scripts/bootstrap_local.py
-docker compose -f infra/keycloak/compose.yaml up -d --wait
+The gateway uses two kinds of database. **PostgreSQL** stores gateway
+state, sessions, and audit records. Compose can start it for you.
+**Oracle** is the target whose schemas and data you want to inspect.
+Register its hostname, listener port, and service name in a local
+YAML file. The authentication mode determines how each user's Oracle
+credentials are supplied. The same mode applies to an entire gateway.
 
-E2E_ENCRYPTION_KEYS=unused docker compose --env-file infra/keycloak/.env \
-  -f infra/testing/compose.yaml up -d --wait oracle-develop oracle-production
+## Personal quickstart
 
-docker compose -f compose.yaml -f compose.keycloak.yaml -f compose.synthetic.yaml \
-  up -d --build --wait
-scripts/smoke-test.sh http://localhost:8010
-```
-
-Open [the portal](http://localhost:8010) as `local-developer`. The generated
-Keycloak password is `LOCAL_USER_PASSWORD` in the private file
-`infra/keycloak/.env`. In **My Oracle accounts**, link the synthetic development
-account `ADA` with password `Synthetic_ada_1`.
-
-```bash
-uv run python scripts/mcp_client.py login
-uv run python scripts/mcp_client.py connections
-uv run python scripts/mcp_client.py query --connection oracle-develop \
-  --sql 'SELECT 1 AS HEALTH_CHECK FROM DUAL'
-```
-
-The MCP endpoint is `http://localhost:8010/mcp`. See the
-[authentication and deployment guide](docs/authentication.md) for direct Oracle
-OAuth, a personal instance, or an external Keycloak realm.
-
-## How access works
-
-| Mode | Client presents | Database credentials |
-|---|---|---|
-| `keycloak` | A Keycloak OAuth access token | Each user links their Oracle account in the portal |
-| `oracle` | An access token issued after browser sign-in to a registered Oracle target | The verified Oracle login supplies a session-bound credential for that target |
-| `local` | A separate loopback bearer configured by the operator | An environment-supplied account for one read-only target |
-
-Targets are configured by the operator. Clients pass a connection ID, and Oracle
-privileges determine what the underlying account can do. The
-[operations guide](docs/operations.md) explains SQL validation, approvals and
-production safeguards.
-
-## Quality checks
+Install [Docker with Compose](https://docs.docker.com/compose/install/),
+Git, and Python 3.12 or later. Run `docker info` and
+`docker compose version` to check that the Docker engine and Compose
+are available.
 
 ```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy src
-uv run pytest
-uv run python scripts/run_integration_tests.py
+git clone https://github.com/RockyCott/oracle-mcp-gateway.git
+cd oracle-mcp-gateway
+python3 scripts/bootstrap_local.py --auth-provider local
 ```
 
-The [test guide](infra/testing/README.md) describes the optional Oracle Free
-acceptance suite. See [CONTRIBUTING](CONTRIBUTING.md) for contribution guidelines
-and [SECURITY](SECURITY.md) for reporting vulnerabilities. [MIT License](LICENSE)
+Edit **two files**.
+
+- In `.env`, set `ORACLE_MCP_AUTH_PROVIDER=local`,
+  `ORACLE_MCP_LOCAL_CONNECTION_ID=oracle-develop`, and fill in
+  `ORACLE_MCP_LOCAL_USERNAME` and `ORACLE_MCP_LOCAL_PASSWORD`.
+  Keep the generated `ORACLE_MCP_LOCAL_MCP_TOKEN` for the client.
+- In `config/connections.local.yaml`, edit the `oracle-develop` entry.
+  Set its `host`, `port`, `service_name` (or `sid`), and
+  `allowed_schemas`. Use an account with the database grants needed
+  for your reads. [Target configuration example](docs/getting-started.md#register-your-oracle-database)
+
+```bash
+docker compose build migrate
+docker compose up -d --wait
+curl -fsS http://localhost:8010/readyz
+```
+
+Expect `{"status":"ready","registered_connections":1}`. That means
+PostgreSQL and the gateway registry are ready. Add
+`http://localhost:8010/mcp` to a Streamable HTTP client and configure
+`Authorization: Bearer <ORACLE_MCP_LOCAL_MCP_TOKEN>` with the generated
+value. Call `list_connections`, then run a [read-only query](docs/getting-started.md#verify-the-mcp-and-the-oracle-login)
+to check the actual Oracle login. The Oracle password stays on the server.
+
+## Where to go next
+
+| Topic | Guide |
+| --- | --- |
+| Start, connect, and verify each layer | [Getting started](docs/getting-started.md) |
+| Direct Oracle sign-in, Keycloak, roles, and account linking | [Authentication](docs/authentication.md) |
+| Manage connections, accounts, sessions, approvals, and audit | [Portal and operations](docs/operations.md) |
+| Public HTTPS, external PostgreSQL, backups, and image upgrades | [Deployment](docs/deployment.md) |
+| Configure your MCP client | [Clients and compatibility](docs/clients.md) |
+| Use tools, resources, prompts, and skills | [Usage guide](docs/usage.md) |
+| Diagnose installation, login, and connection errors | [Troubleshooting](docs/troubleshooting.md) |
+| Design decisions, release research, and verification | [Modernization report](docs/modernization.md) |
+
+See [CONTRIBUTING](CONTRIBUTING.md) for development and tests and
+[SECURITY](SECURITY.md) for vulnerability reporting. [MIT License](LICENSE)

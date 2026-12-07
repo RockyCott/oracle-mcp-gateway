@@ -31,10 +31,14 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--url", default="http://localhost:8010/mcp")
     result.add_argument("--issuer", default="http://localhost:8080/realms/oracle-mcp")
     result.add_argument("--client-id", default="oracle-mcp", help="static public client (Keycloak)")
-    result.add_argument(
+    auth = result.add_mutually_exclusive_group()
+    auth.add_argument(
         "--dynamic-registration",
         action="store_true",
         help="register the client dynamically; required when Oracle is the identity provider",
+    )
+    auth.add_argument(
+        "--bearer", action="store_true", help="use the token in ORACLE_MCP_ACCESS_TOKEN"
     )
     commands = result.add_subparsers(dest="command", required=True)
 
@@ -179,7 +183,16 @@ async def call(args: argparse.Namespace) -> int:
             shutil.rmtree(state)
         print("Local session deleted. Revoke it in the portal or the identity provider too.")
         return 0
-    async with Client(args.url, auth=oauth(args, state), timeout=60) as client:
+    authentication: str | OAuth
+    if args.bearer:
+        token = os.environ.get("ORACLE_MCP_ACCESS_TOKEN")
+        if not token:
+            print("Set ORACLE_MCP_ACCESS_TOKEN before using --bearer.", file=sys.stderr)
+            return 2
+        authentication = token
+    else:
+        authentication = oauth(args, state)
+    async with Client(args.url, auth=authentication, timeout=60) as client:
         if args.command in {"login", "tools"}:
             tools = await client.list_tools()
             if args.command == "login":
@@ -204,7 +217,12 @@ def main() -> int:
         return asyncio.run(call(args))
     except (RuntimeError, OSError) as exc:
         print(f"MCP client failed: {exc}", file=sys.stderr)
-        print("Check --url, --dynamic-registration, and run: logout, then login.", file=sys.stderr)
+        hint = (
+            "Check --url and ORACLE_MCP_ACCESS_TOKEN."
+            if args.bearer
+            else "Check --url and --dynamic-registration. To reset the local session, log out."
+        )
+        print(hint, file=sys.stderr)
         return 2
 
 

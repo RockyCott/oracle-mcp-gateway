@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import functools
+import json
 import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import structlog
 from fastmcp import FastMCP
+from fastmcp.exceptions import ResourceError
 from fastmcp.server.auth import AuthProvider
 from fastmcp.server.dependencies import get_access_token
+from fastmcp.skills.provider import SkillsDirectoryProvider
 from mcp.types import ToolAnnotations
 from pydantic import Field
 from sqlalchemy.exc import SQLAlchemyError
@@ -76,6 +80,7 @@ def build_mcp(container: Container, auth: AuthProvider) -> FastMCP:
         "Oracle MCP",
         version="0.2.0",
         auth=auth,
+        providers=[SkillsDirectoryProvider(Path(__file__).resolve().parents[1] / "skills")],
         mask_error_details=True,
         strict_input_validation=True,
         instructions=(
@@ -231,10 +236,7 @@ def build_mcp(container: Container, auth: AuthProvider) -> FastMCP:
             ],
         }
 
-    @mcp.tool(annotations=READ)
-    @handled
-    async def get_connection(connection_id: ConnectionId) -> Result:
-        """Get safe capabilities, limits and the current user's permissions for one target."""
+    async def connection_capabilities(connection_id: str) -> Result:
         current = await identity()
         connection = container.registry.get(connection_id)
         container.authorization.require(current.principal, connection, Capability.METADATA_READ)
@@ -249,6 +251,12 @@ def build_mcp(container: Container, auth: AuthProvider) -> FastMCP:
             if container.authorization.allows(current.principal, capability, connection.environment)
         ]
         return {"status": "success", **summary(connection), "permissions": permitted}
+
+    @mcp.tool(annotations=READ)
+    @handled
+    async def get_connection(connection_id: ConnectionId) -> Result:
+        """Get safe capabilities, limits and the current user's permissions for one target."""
+        return await connection_capabilities(connection_id)
 
     @mcp.tool(annotations=READ)
     @handled
@@ -784,6 +792,15 @@ def build_mcp(container: Container, auth: AuthProvider) -> FastMCP:
     def safety_policy() -> str:
         """Safe behavioral rules for Oracle operations."""
         return INSTRUCTIONS
+
+    @mcp.resource("oracle://connections/{connection_id}/capabilities", mime_type="application/json")
+    async def read_connection_capabilities(connection_id: str) -> str:
+        """Read policy, permissions, and limits for a target found through list_connections."""
+        try:
+            await observe_access({"connection_id": connection_id})
+            return json.dumps(await connection_capabilities(connection_id))
+        except OracleMCPError as exc:
+            raise ResourceError("Connection capabilities are unavailable.") from exc
 
     @mcp.prompt
     def explore_database(connection_id: str) -> str:
