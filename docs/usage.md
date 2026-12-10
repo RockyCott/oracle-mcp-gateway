@@ -52,6 +52,12 @@ time, row, and response-size limits. Look for `data.truncated` and report
 when the result is incomplete. Some Oracle types, including decimal
 numbers, are returned as strings to preserve precision.
 
+The default result limit is 5,000 rows. The configured target and
+response-size limits can return fewer rows. If `data.truncated` is
+true, select just the columns you need and page the results with
+`ORDER BY` on a unique column and `OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY`.
+[Change the row limit](operations.md#query-limits)
+
 ## Compare schemas
 
 > Compare the structure of the authorized development and production

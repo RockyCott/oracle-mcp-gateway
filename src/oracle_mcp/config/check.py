@@ -20,7 +20,10 @@ class ConfigurationReport:
 def validate_configuration(settings: Settings) -> ConfigurationReport:
     registry = ConnectionRegistry.from_yaml(settings.connections_config_path)
     if settings.auth_provider is AuthenticationProvider.LOCAL:
-        registry = registry.for_personal_mode(settings.local_connection_id)
+        if settings.local_connection_id:
+            registry = registry.for_personal_mode(settings.local_connection_id)
+        if not registry.list_available():
+            raise ValueError("local mode needs at least one enabled Oracle connection")
     else:
         identifiers = {connection.id for connection in registry.list_registered()}
         missing = {"oracle-develop", "oracle-production"} - identifiers

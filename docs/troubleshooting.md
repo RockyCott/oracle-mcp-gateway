@@ -26,7 +26,9 @@ server logs.
 | OAuth redirect or discovery fails | Check the advertised public URL, the exact callback on the appropriate client, and the issuer's public and internal network paths. In Oracle-backed mode choose dynamic registration with the bundled client. |
 | Browser shows no Oracle login target | In Oracle-backed mode, enable the trusted development target, set `authentication_enabled: true`, and add its ID to `ORACLE_MCP_ORACLE_AUTH_CONNECTION_IDS`. |
 | `list_connections` is empty | Check `get_current_identity`, the user's gateway roles, and whether the target is enabled. Keycloak sign-in by itself grants no gateway roles. |
-| The tool returns `action_required` | Open the returned `action.url` or visit `/portal/accounts` to link or reauthenticate. In personal mode change the configured credentials in `.env` and restart the app. |
+| The tool returns `action_required` | Open the returned `action.url` or go to **My Oracle accounts** in the portal. Add the account or update the saved password for that database. |
+| A new chat asks to sign in | Use the same saved MCP connection and client profile. In local mode check that the client still provides the access key in its Authorization header. If Oracle itself needs you to sign in again, check the account status and expiry in the portal. |
+| A read stops before I get all rows | Check `data.truncated`, the target's row and byte limits, and any `max_rows` sent by the client. Page the results if needed. [Query limits](operations.md#query-limits) |
 | A read is denied or truncated | Verify the Oracle grants, gateway roles, schema and object allowlists, and query policy. Check the effective row and response limits with `get_query_limits`. |
 | A production change cannot execute | The production deployment rejects production writes. Use the portal for review and your DBA's approved execution procedure. |
 | Hundreds of requests are reported from one IP | Verify reverse proxy forwarding and `ORACLE_MCP_TRUSTED_PROXY_IPS`, then inspect the per-process rate limit. |

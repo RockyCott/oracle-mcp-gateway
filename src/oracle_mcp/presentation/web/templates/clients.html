@@ -2,6 +2,13 @@
 {% from "components.html" import icon, page_header with context %}
 {% block title %}{{ t("Connect an assistant") }}{% endblock %}
 {% block content %}
+{% if provider == "local" %}
+{{ page_header(t("Connect an assistant"), t("Save this connection once in your local MCP client to use it in future chats.")) }}
+<section class="panel"><h2>{{ t("Address to connect your assistant") }}</h2><pre>{{ mcp_url }}</pre>
+<p>{{ t("Choose Streamable HTTP and set this Authorization header. Use the access key from ORACLE_MCP_LOCAL_MCP_TOKEN in .env.") }}</p>
+<pre>Authorization: Bearer &lt;local access key&gt;</pre>
+<p><a href="/portal/accounts">{{ t("My Oracle accounts") }}</a></p></section>
+{% else %}
 {{ page_header(t("Connect an assistant"), t("Connect the application you use to talk to your assistant. You will need the address below and to sign in when your browser opens.")) }}
 <section class="panel"><h2>{{ t("Address to connect your assistant") }}</h2><pre>{{ mcp_url }}</pre>
 <div class="alert warning">{{ t("The data you query may be sent to your assistant's service outside your institution's network. Only use applications authorized to work with that information.") }}</div></section>
@@ -18,4 +25,5 @@
 </details><details class="client-instructions"><summary>MCP Inspector</summary><p>{{ t("This tool lets you check an MCP connection. Open it with the command and use the service address shown above.") }}</p><pre>npx @modelcontextprotocol/inspector</pre>
 </details><details class="client-instructions"><summary>ChatGPT</summary><p>{{ t("ChatGPT needs the service to have an HTTPS address reachable from the Internet. When it is available, add an MCP connection using that address and sign in through your browser.") }}</p></details>
 </section>
+{% endif %}
 {% endblock %}

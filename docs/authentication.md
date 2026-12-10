@@ -6,22 +6,48 @@ different modes at the same time.
 
 | Mode | How a client signs in | Which Oracle credentials it uses |
 | --- | --- | --- |
-| `local` | A separate MCP bearer token, over loopback | One operator-configured Oracle account on one explicit target. Metadata and reads only. |
-| `oracle` | Browser sign-in with an eligible Oracle account. The gateway issues OAuth tokens. | A session-bound credential for the target used at sign-in. Browser linking can manage other authorized targets. |
+| `local` | A generated access key for the browser and local MCP client | One Oracle account per database, saved through the portal. Metadata and reads only. |
+| `oracle` | Browser sign-in with an eligible Oracle account. The gateway issues OAuth tokens. | The account used to sign in and any additional accounts linked in the portal. |
 | `keycloak` | An individual Keycloak OAuth login | The Oracle account the user links on each authorized target, or an explicitly enabled shared read-only account where policy permits. |
 
 The gateway checks the authenticated identity, scopes, roles, and target
 policy. The Oracle user still needs the database grants for an operation.
 The personal bearer, an OAuth access token, and the Oracle password have
-different purposes. Enter the Oracle credential only in local settings
-or the gateway's browser form.
+different purposes. Enter Oracle credentials in the gateway's browser form.
 
 ## Personal mode
 
 Follow the [personal setup](getting-started.md#personal-mode-with-your-oracle-account).
-Keep it on the same computer. The token represents the one account
-configured for the gateway. To give users individual logins on your local
-machine or network, use Oracle-backed OAuth or Keycloak.
+Keep it on the same computer. The local access key represents one
+personal workspace. Use it once in the portal and save it in your
+assistant's MCP configuration. Add Oracle accounts under **My Oracle
+accounts** as needed. Use Oracle-backed OAuth or Keycloak for individual
+logins on a shared gateway.
+
+## How long access lasts
+
+- **Oracle account.** Each password belongs to a user and a target
+  database. The gateway encrypts it and remembers it **until you remove
+  access** by default. **For 30 days** expires access to that target after
+  30 days. A changed or rejected password requires you to update the
+  linked account. Remove access under **My Oracle accounts**.
+- **Oracle-backed assistant authorization.** Save the MCP connection in
+  your client. Short-lived access tokens refresh automatically when your
+  client supports OAuth refresh. The authorization has no fixed end
+  date by default, and rotating refresh tokens preserves the end date
+  if you chose 30 days. **My sessions** lets you revoke authorization.
+  A new application or registration still needs your consent. If the
+  browser is already signed in, you can authorize it without entering
+  your Oracle password again.
+- **Browser and Keycloak.** Local and Oracle-backed browser sessions
+  can remain signed in until you sign out, revoke the session, or clear
+  your browser cookies. The 30-day choice at Oracle sign-in also limits
+  that browser sign-in. Keycloak controls its own OAuth lifetime and the
+  gateway applies separate browser limits in Keycloak mode. Linked
+  Oracle accounts remain available when you sign in again.
+
+Operators can disable persistent credential storage or set session
+limits. [Configuration reference](operations.md#configuration-reference)
 
 ## Oracle-backed OAuth
 
@@ -75,9 +101,10 @@ authority.
    ```
 
    Use the client install step in [getting started](getting-started.md).
-   Complete the browser prompt with the target and Oracle account you
-   intend to use. The gateway verifies the login before issuing a token
-   and associates the verified credential with this OAuth session.
+   Authorize the client in the browser. If you are already signed in,
+   review the application name and permissions, then choose **Authorize**.
+   Otherwise, select the login database and enter your Oracle credentials.
+   Open **My Oracle accounts** to add other databases.
 
 5. Test with a second Oracle user in a separate client session and browser
    profile. For the bundled client, set a distinct
@@ -157,10 +184,9 @@ secured realm. [Keycloak server administration](https://www.keycloak.org/docs/26
 1. Create or enable an individual identity and grant the intended role.
    Ensure their Oracle account has the corresponding schema grants.
 2. The user opens `<PUBLIC_BASE_URL>/portal/accounts` and signs in.
-   In Keycloak mode, choose the intended connection and **Link account**.
-   Enter the Oracle username and password in the form. Use session-only
-   persistence where offered if you want the credential to expire with
-   the session. For a tool response with `status: action_required`, open
+   Choose **Add account** for each intended database and enter the Oracle
+   username and password. Select **For 30 days** to limit saved access.
+   For a tool response with `status: action_required`, open
    the exact `action.url` returned to the caller.
 3. The user signs in from their MCP client and calls
    `get_current_identity`, `list_connections`, and `list_my_accounts`.

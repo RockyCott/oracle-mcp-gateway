@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -23,7 +24,7 @@ from mcp.server.auth.provider import (
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -175,11 +176,19 @@ class PostgresOAuthProvider(OAuthProvider):
         return _load_pending(stored.payload) if stored is not None else None
 
     async def complete_authorization(
-        self, transaction: str, principal: Principal, user_id: uuid.UUID
+        self,
+        transaction: str,
+        principal: Principal,
+        user_id: uuid.UUID,
+        *,
+        refresh_ttl_seconds: int | None = None,
+        before_grant: Callable[[], Awaitable[None]] | None = None,
     ) -> str | None:
         stored = await self._transactions.consume(transaction, "oauth")
         if stored is None:
             return None
+        if before_grant is not None:
+            await before_grant()
         pending = _load_pending(stored.payload)
         params = pending.params
         code = secrets.token_urlsafe(32)
@@ -196,6 +205,7 @@ class PostgresOAuthProvider(OAuthProvider):
                     scopes=scopes,
                     resource=params.resource or self._resource,
                     family_id=uuid.uuid4(),
+                    refresh_ttl_seconds=refresh_ttl_seconds,
                     principal=principal.to_payload(),
                     expires_at=datetime.now(UTC) + _CODE_TTL,
                 )
@@ -256,6 +266,11 @@ class PostgresOAuthProvider(OAuthProvider):
             if grant is None:
                 raise TokenError("invalid_grant", "The authorization code is no longer valid.")
             assert grant.family_id is not None
+            caps = [
+                ttl
+                for ttl in (grant.refresh_ttl_seconds, self._settings.oauth_refresh_token_ttl)
+                if ttl is not None
+            ]
             return self._issue(
                 session,
                 client_id=grant.client_id,
@@ -265,7 +280,7 @@ class PostgresOAuthProvider(OAuthProvider):
                 scopes=list(grant.scopes),
                 granted_scopes=list(grant.scopes),
                 resource=grant.resource,
-                refresh_expires_at=now + timedelta(seconds=self._settings.oauth_refresh_token_ttl),
+                refresh_expires_at=now + timedelta(seconds=min(caps)) if caps else None,
             )
 
     async def load_refresh_token(
@@ -298,8 +313,22 @@ class PostgresOAuthProvider(OAuthProvider):
     ) -> OAuthToken:
         if not set(scopes) <= set(refresh_token.scopes):
             raise TokenError("invalid_scope", "Requested scopes exceed the original grant.")
+        candidate = await self._record(refresh_token.token, "refresh")
+        if (
+            candidate is None
+            or candidate.family_id is None
+            or candidate.client_id != client.client_id
+        ):
+            raise TokenError("invalid_grant", "The refresh token is no longer valid.")
         now = datetime.now(UTC)
         async with self._sessions.begin() as session:
+            # Use the same family lock order as revocation so a rotation cannot
+            # issue an active token after the family has been revoked.
+            await session.execute(
+                select(OAuthGrant.id)
+                .where(OAuthGrant.family_id == candidate.family_id)
+                .with_for_update()
+            )
             record = (
                 await session.execute(
                     update(OAuthTokenRecord)
@@ -309,6 +338,9 @@ class PostgresOAuthProvider(OAuthProvider):
                         OAuthTokenRecord.client_id == client.client_id,
                         OAuthTokenRecord.consumed_at.is_(None),
                         OAuthTokenRecord.revoked_at.is_(None),
+                        or_(
+                            OAuthTokenRecord.expires_at.is_(None), OAuthTokenRecord.expires_at > now
+                        ),
                     )
                     .values(consumed_at=now, last_used_at=now)
                     .returning(OAuthTokenRecord)
@@ -339,8 +371,7 @@ class PostgresOAuthProvider(OAuthProvider):
                 granted_scopes=list(record.scopes),
                 resource=record.resource,
                 # Rotation never extends the absolute lifetime of the session.
-                refresh_expires_at=record.expires_at
-                or now + timedelta(seconds=self._settings.oauth_refresh_token_ttl),
+                refresh_expires_at=record.expires_at,
             )
 
     async def load_access_token(self, token: str) -> AccessToken | None:
@@ -400,7 +431,9 @@ class PostgresOAuthProvider(OAuthProvider):
                         OAuthTokenRecord.token_type == "refresh",  # noqa: S105
                         OAuthTokenRecord.revoked_at.is_(None),
                         OAuthTokenRecord.consumed_at.is_(None),
-                        OAuthTokenRecord.expires_at > now,
+                        or_(
+                            OAuthTokenRecord.expires_at.is_(None), OAuthTokenRecord.expires_at > now
+                        ),
                     )
                     .order_by(OAuthTokenRecord.created_at.desc())
                 )
@@ -516,14 +549,14 @@ class PostgresOAuthProvider(OAuthProvider):
         scopes: list[str],
         granted_scopes: list[str],
         resource: str | None,
-        refresh_expires_at: datetime,
+        refresh_expires_at: datetime | None,
     ) -> OAuthToken:
         now = datetime.now(UTC)
         access = secrets.token_urlsafe(32)
         refresh = secrets.token_urlsafe(32)
-        access_expires_at = min(
-            now + timedelta(seconds=self._settings.oauth_access_token_ttl), refresh_expires_at
-        )
+        access_expires_at = now + timedelta(seconds=self._settings.oauth_access_token_ttl)
+        if refresh_expires_at is not None:
+            access_expires_at = min(access_expires_at, refresh_expires_at)
         for value, kind, token_scopes, expires_at in (
             (access, "access", scopes, access_expires_at),
             (refresh, "refresh", granted_scopes, refresh_expires_at),

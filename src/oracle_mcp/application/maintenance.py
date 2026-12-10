@@ -3,10 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from oracle_mcp.config.settings import Settings
+from oracle_mcp.domain.credentials import CredentialState
 from oracle_mcp.infrastructure.encryption import CredentialCipher, EncryptedValue
 from oracle_mcp.infrastructure.postgres.models import (
     AccountLinkChallenge,
@@ -37,6 +38,17 @@ async def cleanup_expired(
     """
     now = datetime.now(UTC)
     grace = now - timedelta(days=1)
+    live_refresh = (
+        select(OAuthTokenRecord.id)
+        .where(
+            OAuthTokenRecord.family_id == OAuthGrant.family_id,
+            OAuthTokenRecord.token_type == "refresh",  # noqa: S105
+            OAuthTokenRecord.revoked_at.is_(None),
+            OAuthTokenRecord.consumed_at.is_(None),
+            or_(OAuthTokenRecord.expires_at.is_(None), OAuthTokenRecord.expires_at > now),
+        )
+        .exists()
+    )
     statements = {
         "login_transactions": delete(LoginTransaction).where(LoginTransaction.expires_at < grace),
         "account_link_challenges": delete(AccountLinkChallenge).where(
@@ -45,17 +57,38 @@ async def cleanup_expired(
         "web_sessions": delete(WebSession).where(
             or_(WebSession.expires_at < grace, WebSession.revoked_at < grace)
         ),
-        "oauth_grants": delete(OAuthGrant).where(OAuthGrant.expires_at < now - timedelta(days=30)),
-        "oauth_tokens": delete(OAuthTokenRecord).where(OAuthTokenRecord.expires_at < grace),
+        "oauth_grants": delete(OAuthGrant).where(
+            OAuthGrant.expires_at < now - timedelta(days=30), ~live_refresh
+        ),
+        "oauth_tokens": delete(OAuthTokenRecord).where(
+            or_(OAuthTokenRecord.expires_at < grace, OAuthTokenRecord.revoked_at < grace)
+        ),
         "throttle_counters": delete(ThrottleCounter).where(
             ThrottleCounter.window_started_at < grace
         ),
     }
     removed: dict[str, int] = {}
+    wiped = CredentialCipher(settings.resolve_secret("encryption_keys")).encrypt("")
     async with sessions.begin() as session:
         for name, statement in statements.items():
             result = await session.execute(statement)
             removed[name] = int(getattr(result, "rowcount", 0) or 0)
+        result = await session.execute(
+            update(CredentialBinding)
+            .where(
+                CredentialBinding.expires_at <= now,
+                CredentialBinding.revoked_at.is_(None),
+                CredentialBinding.removed_at.is_(None),
+                CredentialBinding.status != CredentialState.EXPIRED.value,
+            )
+            .values(
+                status=CredentialState.EXPIRED.value,
+                encrypted_password=wiped.ciphertext.encode("ascii"),
+                encryption_key_id=wiped.key_id,
+                credential_version=CredentialBinding.credential_version + 1,
+            )
+        )
+        removed["expired_credential_passwords"] = int(getattr(result, "rowcount", 0) or 0)
         if purge_audit:
             # The trigger only admits deletions inside this explicitly marked transaction.
             await session.execute(text("SET LOCAL oracle_mcp.audit_retention = 'on'"))

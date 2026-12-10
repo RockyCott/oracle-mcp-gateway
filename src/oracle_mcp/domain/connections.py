@@ -6,6 +6,9 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+DEFAULT_QUERY_ROWS = 5_000
+MAX_QUERY_ROWS = 10_000
+
 
 class Environment(StrEnum):
     DEVELOP = "develop"
@@ -45,7 +48,7 @@ class DatabaseConnection(BaseModel):
     allowed_operations: set[str] = Field(default_factory=lambda: {"metadata", "read"})
     query_timeout_seconds: int = Field(default=20, ge=1, le=300)
     connection_timeout_seconds: int = Field(default=10, ge=1, le=120)
-    max_rows: int = Field(default=500, ge=1, le=10_000)
+    max_rows: int = Field(default=DEFAULT_QUERY_ROWS, ge=1, le=MAX_QUERY_ROWS)
     max_response_bytes: int = Field(default=1_048_576, ge=1024)
     max_concurrency: int = Field(default=4, ge=1, le=100)
     approval_required: bool = False

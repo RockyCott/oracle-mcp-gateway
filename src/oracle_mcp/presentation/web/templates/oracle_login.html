@@ -1,19 +1,24 @@
 {% extends "base.html" %}
-{% from "components.html" import icon with context %}
-{% block title %}{{ t("Sign in with Oracle") }}{% endblock %}
+{% from "components.html" import icon, remember_access with context %}
+{% block title %}{{ t("Authorize application") if consent_only else t("Sign in with Oracle") }}{% endblock %}
 {% macro body() %}
 <div class="entry entry-login">
-<section class="entry-intro"><p class="eyebrow">{{ t("Your account") }}</p><h1>{{ t("Sign in with Oracle") }}</h1><p class="lead">{{ t("Sign in with your Oracle username and password. They are checked with Oracle; your assistant does not receive the password.") }}</p>
+<section class="entry-intro"><p class="eyebrow">{{ t("Your account") }}</p><h1>{{ t("Authorize application") if consent_only else t("Sign in with Oracle") }}</h1>
+{% if consent_only %}<p class="lead">{{ t("Signed in as {user}", user=user.principal.display_name) }}</p>{% else %}<p class="lead">{{ t("Sign in with your Oracle username and password. They are checked with Oracle; your assistant does not receive the password.") }}</p>{% endif %}
 {% if transaction %}<div class="panel"><p>{{ t("This application wants to connect to Oracle MCP with your account. Review the details before continuing:") }}</p><dl><dt>{{ t("Application") }}</dt><dd>{{ client_name }}</dd><dt>{{ t("You will return to") }}</dt><dd><code>{{ redirect_host }}</code></dd><dt>{{ t("Permissions") }}</dt><dd>{% for scope in scopes %}{{ scope_label(scope) }}{{ "; " if not loop.last else "" }}{% endfor %}</dd></dl><p class="muted">{{ t("If you did not just request this connection from your assistant, close this page.") }}</p></div>{% endif %}
 </section>
-<section class="workbench"><p class="eyebrow">{{ t("Sign in") }}</p><h2>{{ t("Sign in") }}</h2>
+<section class="workbench"><h2>{{ t("Authorize application") if consent_only else t("Sign in") }}</h2>
 {% if error %}<div class="alert" role="alert" id="login-error">{% if error == "LOGIN_REJECTED" %}{{ t("We could not verify your Oracle username and password. Check your details before trying again.") }}{% elif error == "RATE_LIMIT_EXCEEDED" %}{{ t("You have made several attempts in a row. Wait a little before trying again.") }}{% else %}{{ t("We cannot connect to Oracle right now. Try again later; if the problem continues, contact support.") }}{% endif %}</div>{% endif %}
 <form method="post" action="{{ action }}" autocomplete="on"{% if error %} aria-describedby="login-error"{% endif %}>
 <input type="hidden" name="csrf" value="{{ login_csrf }}">
 {% if transaction %}<input type="hidden" name="transaction" value="{{ transaction }}">{% else %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+{% if not consent_only %}
 <label for="connection">{{ t("Database where you have your Oracle account") }}</label><select id="connection" name="connection_id" required>{% for target in targets.values() %}<option value="{{ target.id }}">{{ target.display_name }}</option>{% endfor %}</select>
 <label for="username">{{ t("Oracle user") }}</label><input id="username" type="text" name="username" autocomplete="username" maxlength="128" required>
 <label for="password">{{ t("Password") }}</label><input id="password" type="password" name="password" autocomplete="current-password" maxlength="1024" required{% if error == "LOGIN_REJECTED" %} aria-invalid="true" aria-describedby="login-error"{% endif %}>
+{% if remember %}<p class="muted">{{ t("Oracle MCP encrypts your password and uses it to connect on your behalf.") }}</p>{% endif %}
+{% endif %}
+{% if remember %}{{ remember_access(remember_days, consent_only) }}{% endif %}
 <button class="primary-action" type="submit">{{ t("Authorize") if transaction else t("Sign in") }} {{ icon("arrow") }}</button>
 </form></section></div>
 {% endmacro %}

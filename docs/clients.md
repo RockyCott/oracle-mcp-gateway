@@ -7,12 +7,16 @@ reach your HTTPS gateway and OAuth issuer.
 
 | Mode | What to provide |
 | --- | --- |
-| `local` | The generated MCP bearer in `Authorization: Bearer <token>`. |
-| `oracle` | OAuth with a client that can register dynamically or is already registered with this gateway. Choose an eligible Oracle target during login. |
+| `local` | The generated local access key in `Authorization: Bearer <token>`. Save it in the client's connection settings. Link database accounts in the local portal. |
+| `oracle` | OAuth with a client that can register dynamically or is already registered with this gateway. Authorize it once and keep its saved connection. |
 | `keycloak` | OAuth through a client registered for your realm. Provide its exact callback and link your Oracle account in the portal. |
 
 Run `get_current_identity`, `list_connections`, and a bounded read before
 trying any change workflow. [First query](getting-started.md#verify-the-mcp-and-the-oracle-login)
+
+Reuse the same saved MCP connection in new chats. A missing or expired
+Oracle account can be updated in the portal while your assistant
+connection stays configured. [Sign-in duration](authentication.md#how-long-access-lasts)
 
 ## Codex CLI and local Codex hosts
 

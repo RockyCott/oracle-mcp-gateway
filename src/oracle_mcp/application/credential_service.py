@@ -54,6 +54,7 @@ class CredentialService:
                 version=1,
             )
             if settings.auth_provider is AuthenticationProvider.LOCAL
+            and not settings.local_portal_enabled
             else None
         )
         self._local_invalid = False
@@ -72,7 +73,7 @@ class CredentialService:
 
     def shared_available(self, connection: DatabaseConnection) -> bool:
         return (
-            self._local_credential is None
+            self._settings.auth_provider is not AuthenticationProvider.LOCAL
             and connection.environment is Environment.PRODUCTION
             and connection.credential_strategy is CredentialStrategy.PERSONAL_OR_SHARED_READONLY
             and self._settings.prod_shared_enabled
@@ -86,10 +87,12 @@ class CredentialService:
         connection: DatabaseConnection,
         requested_mode: CredentialMode,
     ) -> OracleCredential:
-        if principal.provider is AuthenticationProvider.LOCAL:
+        if (
+            principal.provider is AuthenticationProvider.LOCAL
+            and self._local_credential is not None
+        ):
             if (
-                self._local_credential is None
-                or connection.id != self._settings.local_connection_id
+                connection.id != self._settings.local_connection_id
                 or requested_mode is CredentialMode.SHARED_READONLY
             ):
                 raise OracleMCPError(
@@ -152,14 +155,20 @@ class CredentialService:
             )
         return self._decrypt(binding)
 
-    async def mark_invalid(self, binding_id: str) -> None:
+    async def mark_invalid(self, binding_id: str, version: int) -> bool:
         """Stop replaying a rejected password so Oracle does not lock the account."""
         async with self._sessions.begin() as session:
             binding = await session.get(
                 CredentialBinding, uuid.UUID(binding_id), with_for_update=True
             )
-            if binding is not None and binding.status == CredentialState.VALID.value:
-                binding.status = CredentialState.INVALID.value
+            if (
+                binding is None
+                or binding.credential_version != version
+                or binding.status != CredentialState.VALID.value
+            ):
+                return False
+            binding.status = CredentialState.INVALID.value
+            return True
 
     async def mark_used(self, binding_id: str) -> None:
         async with self._sessions.begin() as session:
@@ -181,22 +190,27 @@ class CredentialService:
     ) -> str:
         """Encrypt and store an Oracle credential that was already validated."""
         now = datetime.now(UTC)
-        if persistence is CredentialPersistence.PERSISTED:
+        if (
+            principal.provider is AuthenticationProvider.LOCAL
+            and persistence is CredentialPersistence.SESSION
+        ):
+            raise OracleMCPError(
+                "PERSISTENCE_FORBIDDEN", "Local clients require a saved Oracle account.", 403
+            )
+        if persistence is not CredentialPersistence.SESSION:
             if not self._settings.allow_persistent_credentials:
                 raise OracleMCPError(
                     "PERSISTENCE_FORBIDDEN", "Persistent credentials are disabled by policy.", 403
                 )
             bound_session = None
-            expires_at = now + timedelta(
-                seconds=ttl_seconds or self._settings.persistent_credential_ttl
-            )
+            if ttl_seconds is None and persistence is CredentialPersistence.PERSISTED:
+                ttl_seconds = self._settings.persistent_credential_ttl
         else:
             if not session_id:
                 raise OracleMCPError("AUTHENTICATION_REQUIRED", "A login session is required.", 401)
             bound_session = session_id
-            expires_at = now + timedelta(
-                seconds=ttl_seconds or self._settings.direct_login_credential_ttl
-            )
+            ttl_seconds = ttl_seconds or self._settings.direct_login_credential_ttl
+        expires_at = now + timedelta(seconds=ttl_seconds) if ttl_seconds is not None else None
         encrypted = self.cipher().encrypt(password)
         async with self._sessions.begin() as session:
             record = (
@@ -242,7 +256,11 @@ class CredentialService:
             binding.encrypted_password = encrypted.ciphertext.encode("ascii")
             binding.encryption_key_id = encrypted.key_id
             binding.credential_version += 1
-            binding.persistence_mode = persistence.value
+            binding.persistence_mode = (
+                CredentialPersistence.PERSISTED.value
+                if bound_session is None
+                else persistence.value
+            )
             binding.status = CredentialState.VALID.value
             binding.validated_at = now
             binding.expires_at = expires_at

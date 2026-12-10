@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from oracle_mcp.domain.connections import DEFAULT_QUERY_ROWS, MAX_QUERY_ROWS
 from oracle_mcp.domain.identity import AuthenticationProvider
 
 
@@ -17,6 +18,7 @@ class Settings(BaseSettings):
         env_prefix="ORACLE_MCP_",
         env_file=".env",
         env_file_encoding="utf-8",
+        env_parse_none_str="null",
         extra="ignore",
         hide_input_in_errors=True,
     )
@@ -74,7 +76,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     query_timeout: int = Field(default=20, ge=1, le=300)
-    max_query_rows: int = Field(default=500, ge=1, le=10_000)
+    max_query_rows: int = Field(default=DEFAULT_QUERY_ROWS, ge=1, le=MAX_QUERY_ROWS)
     max_response_bytes: int = Field(default=1_048_576, ge=1024, le=10_485_760)
     max_sql_bytes: int = Field(default=100_000, ge=1_000, le=1_000_000)
     max_lob_bytes: int = Field(default=65_536, ge=256, le=1_048_576)
@@ -85,10 +87,10 @@ class Settings(BaseSettings):
     max_concurrent_per_user: int = Field(default=4, ge=1, le=50)
     max_oracle_pools: int = Field(default=50, ge=1, le=1_000)
     pool_idle_seconds: int = Field(default=600, ge=30, le=86_400)
-    web_session_ttl: int = Field(default=28_800, ge=300, le=86_400)
-    web_session_idle_ttl: int = Field(default=1_800, ge=60, le=86_400)
+    web_session_ttl: int | None = Field(default=None, ge=300, le=2_592_000)
+    web_session_idle_ttl: int | None = Field(default=None, ge=60, le=86_400)
     oauth_access_token_ttl: int = Field(default=3_600, ge=60, le=86_400)
-    oauth_refresh_token_ttl: int = Field(default=28_800, ge=300, le=2_592_000)
+    oauth_refresh_token_ttl: int | None = Field(default=None, ge=300, le=2_592_000)
     allow_persistent_credentials: bool = True
     persistent_credential_ttl: int = Field(default=2_592_000, ge=3_600, le=31_536_000)
     change_max_affected_rows: int = Field(default=1_000, ge=1, le=1_000_000)
@@ -125,6 +127,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def enforce_production_security(self) -> Settings:
+        if self.auth_provider is AuthenticationProvider.KEYCLOAK:
+            if self.web_session_ttl is None:
+                self.web_session_ttl = 28_800
+            if self.web_session_idle_ttl is None:
+                self.web_session_idle_ttl = 1_800
         if self.auth_provider is AuthenticationProvider.LOCAL:
             loopback = {"localhost", "127.0.0.1", "::1", "[::1]"}
             if (
@@ -135,22 +142,28 @@ class Settings(BaseSettings):
                 raise ValueError("local authentication requires development and loopback hosts")
             if self.enable_production_execution:
                 raise ValueError("local authentication is read-only")
-            if not self.local_connection_id.strip() or not all(
-                self.resolve_secret(name).strip() for name in ("local_username", "local_password")
+            local_user = self.resolve_secret("local_username").strip()
+            local_password = self.resolve_secret("local_password")
+            if bool(local_user) != bool(local_password) or (
+                local_user and not self.local_connection_id.strip()
             ):
                 raise ValueError(
-                    "configure LOCAL_CONNECTION_ID, LOCAL_USERNAME, and LOCAL_PASSWORD"
+                    "legacy local Oracle credentials require LOCAL_CONNECTION_ID, "
+                    "LOCAL_USERNAME and LOCAL_PASSWORD together"
                 )
+            if not local_user and not self.allow_persistent_credentials:
+                raise ValueError("local portal mode requires encrypted credential storage")
             token = self.resolve_secret("local_mcp_token")
             if len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
                 raise ValueError("configure LOCAL_MCP_TOKEN with at least 32 random characters")
-            if token == self.resolve_secret("local_password"):
+            if not local_user and len(token) > 256:
+                raise ValueError(
+                    "LOCAL_MCP_TOKEN for the local portal must be at most 256 characters"
+                )
+            if token == local_password:
                 raise ValueError("LOCAL_MCP_TOKEN must differ from LOCAL_PASSWORD")
             shared_user = self.resolve_secret("prod_shared_username").strip()
-            if (
-                shared_user
-                and shared_user.upper() == self.resolve_secret("local_username").strip().upper()
-            ):
+            if shared_user and shared_user.upper() == local_user.upper():
                 raise ValueError(
                     "the shared Oracle account cannot be used as the personal identity"
                 )
@@ -180,6 +193,13 @@ class Settings(BaseSettings):
         if _is_placeholder(self.resolve_secret("database_url")):
             raise ValueError("production database_url still contains a placeholder value")
         return self
+
+    @property
+    def local_portal_enabled(self) -> bool:
+        return (
+            self.auth_provider is AuthenticationProvider.LOCAL
+            and not self.resolve_secret("local_username").strip()
+        )
 
     @property
     def secure_cookies(self) -> bool:

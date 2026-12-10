@@ -109,7 +109,7 @@ class AccountService:
         # Consumed only after Oracle accepts, so a typo does not burn the challenge;
         # throttling bounds the attempts.
         await self._links.consume(token, identity.principal, connection.id, require_session=False)
-        await self._store(
+        await self.store_validated(
             identity, connection, username, password, persistence, challenge.session_id
         )
         return connection
@@ -125,7 +125,7 @@ class AccountService:
         """Portal-initiated link; the browser session is the verified principal."""
         connection = self._linkable(identity.principal, connection_id)
         await self._validate(identity.principal, connection, username, password)
-        await self._store(
+        await self.store_validated(
             identity,
             connection,
             username,
@@ -199,7 +199,7 @@ class AccountService:
         await self._throttle.clear("oracle-link", f"{connection.id}|{username}")
         await self._throttle.clear("oracle-link-user", "|".join(principal.stable_key))
 
-    async def _store(
+    async def store_validated(
         self,
         identity: ResolvedIdentity,
         connection: DatabaseConnection,
@@ -208,6 +208,7 @@ class AccountService:
         persistence: CredentialPersistence,
         session_id: str | None,
     ) -> None:
+        """Save an account after successful Oracle authentication and retire its old pool."""
         binding_id = await self._credentials.store(
             identity.principal,
             identity.user_id,

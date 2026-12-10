@@ -123,26 +123,31 @@ class QueryService:
         cursor = oracle.cursor()
         cursor.arraysize = min(limit + 1, 100)
         cursor.prefetchrows = min(limit + 1, 100)
+        serialized: list[list[Any]] = []
+        current_bytes = 2  # Opening and closing brackets for the rows array.
         try:
             await cursor.execute(sql, binds, fetch_lobs=False, fetch_decimals=True)
             columns = [item.name for item in cursor.description or []]
-            fetched = await cursor.fetchmany(limit + 1)
+            while True:
+                batch_size = min(cursor.arraysize, limit + 1 - len(serialized))
+                fetched = await cursor.fetchmany(batch_size)
+                for row in fetched:
+                    if len(serialized) == limit:
+                        return RowSet(columns, serialized, truncated=True)
+                    safe_row = [self._serialize_value(value) for value in row]
+                    row_size = len(
+                        json.dumps(safe_row, ensure_ascii=False, separators=(",", ":")).encode(
+                            "utf-8"
+                        )
+                    ) + bool(serialized)
+                    if current_bytes + row_size > max_response_bytes:
+                        return RowSet(columns, serialized, truncated=True)
+                    serialized.append(safe_row)
+                    current_bytes += row_size
+                if len(fetched) < batch_size:
+                    return RowSet(columns, serialized, truncated=False)
         finally:
             cursor.close()
-        truncated = len(fetched) > limit
-        serialized: list[list[Any]] = []
-        current_bytes = 2
-        for row in fetched[:limit]:
-            safe_row = [self._serialize_value(value) for value in row]
-            row_size = len(
-                json.dumps(safe_row, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            )
-            if current_bytes + row_size > max_response_bytes:
-                truncated = True
-                break
-            serialized.append(safe_row)
-            current_bytes += row_size
-        return RowSet(columns, serialized, truncated)
 
     async def enforce_resolved_objects(
         self,

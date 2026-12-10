@@ -20,6 +20,7 @@ from oracle_mcp.application.session_service import BrowserSession
 from oracle_mcp.container import Container
 from oracle_mcp.domain.errors import OracleMCPError
 from oracle_mcp.domain.identity import Principal
+from oracle_mcp.infrastructure.auth import LocalTokenVerifier
 from oracle_mcp.presentation.web.copy import (
     CREDENTIAL_MODE_LABELS,
     EVENT_LABELS,
@@ -32,6 +33,7 @@ from oracle_mcp.presentation.web.copy import (
 
 WEB_ROOT = Path(__file__).parent
 LANGUAGES = ("en",)
+_BROWSER_COOKIE_MAX_AGE = 400 * 86_400
 
 
 class LoginRequired(Exception):
@@ -65,9 +67,12 @@ class PortalUser:
 class WebContext:
     """Rendering, cookies, CSRF and session helpers shared by every web route."""
 
-    def __init__(self, container: Container) -> None:
+    def __init__(
+        self, container: Container, *, local_auth: LocalTokenVerifier | None = None
+    ) -> None:
         self.container = container
         self.settings = container.settings
+        self.local_auth = local_auth
         prefix = "__Host-" if self.settings.secure_cookies else ""
         self.session_cookie = f"{prefix}oracle_mcp_session"
         self.login_cookie = f"{prefix}oracle_mcp_login"
@@ -136,7 +141,12 @@ class WebContext:
             notices=NOTICES,
             **values,
         )
-        return HTMLResponse(html, status_code=status_code)
+        response = HTMLResponse(html, status_code=status_code)
+        if user is not None and user.session.expires_at is None and request.method == "GET":
+            token = request.cookies.get(self.session_cookie)
+            if token is not None:
+                self.set_session(response, token)
+        return response
 
     def error(
         self, request: Request, exc: OracleMCPError, user: PortalUser | None = None
@@ -160,6 +170,11 @@ class WebContext:
     async def optional_user(self, request: Request) -> PortalUser | None:
         session = await self.container.web_sessions.load(request.cookies.get(self.session_cookie))
         if session is None:
+            return None
+        if self.local_auth is not None and not self.local_auth.valid_browser_session(
+            session.principal
+        ):
+            await self.container.web_sessions.revoke(session.user_id, session.id)
             return None
         try:
             identity = await self.container.identities.resolve(session.principal)
@@ -195,11 +210,15 @@ class WebContext:
         if origin != self._origin:
             raise OracleMCPError("CSRF_FAILED", "Cross-origin request rejected.", 403)
 
-    def set_session(self, response: Response, token: str) -> None:
+    def set_session(
+        self, response: Response, token: str, *, ttl_seconds: int | None = None
+    ) -> None:
         response.set_cookie(
             self.session_cookie,
             token,
-            max_age=self.settings.web_session_ttl,
+            max_age=min(ttl_seconds, _BROWSER_COOKIE_MAX_AGE)
+            if ttl_seconds is not None
+            else _BROWSER_COOKIE_MAX_AGE,
             secure=self.settings.secure_cookies,
             httponly=True,
             # Lax lets the MCP client's account-link URL open with the user signed in.

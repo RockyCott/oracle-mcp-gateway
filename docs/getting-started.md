@@ -6,7 +6,7 @@ Docker Desktop with WSL and run the commands from your Linux shell.
 ## 1. Install and check prerequisites
 
 Install Git, Docker Engine or Docker Desktop with the Compose plugin,
-Python 3.12, and curl. You need [uv](https://docs.astral.sh/uv/)
+Python 3.12–3.14, and curl. You need [uv](https://docs.astral.sh/uv/)
 only to run the client or Python development commands on your host.
 
 ```bash
@@ -25,43 +25,25 @@ use 18010 instead. Use the same port in your browser and client URLs.
 
 ## Personal mode with your Oracle account
 
-### 2. Generate local settings
-
-Clone and enter the checkout if you have not already done so.
+### 2. Clone and generate local settings
 
 ```bash
 git clone https://github.com/RockyCott/oracle-mcp-gateway.git
 cd oracle-mcp-gateway
-python3 scripts/bootstrap_local.py --auth-provider local
+python3 scripts/bootstrap_local.py
 ```
 
-Bootstrap writes `.env`, `secrets/`, and `config/connections.local.yaml`.
-It also prepares a private configuration file for the optional Keycloak
-lab. Existing files and keys are preserved. The gateway uses the generated
-PostgreSQL password and encryption key when it starts.
-
-In `.env`, edit these settings. Replace the username and password with
-the account on the Oracle target you want to read.
-
-```dotenv
-ORACLE_MCP_AUTH_PROVIDER=local
-ORACLE_MCP_LOCAL_CONNECTION_ID=oracle-develop
-ORACLE_MCP_LOCAL_USERNAME=APP_READER
-ORACLE_MCP_LOCAL_PASSWORD='replace-with-your-oracle-password'
-```
-
-Keep the generated `ORACLE_MCP_LOCAL_MCP_TOKEN`. If bootstrap kept an old
-`.env` with no token, add a fresh value from
-`python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
-Use single quotes in `.env` for a literal password containing spaces,
-`#`, or `$` when its contents permit it. Keep the file private.
+Run only the last command if you already have this checkout. Bootstrap
+creates `.env`, `secrets/`, and `config/connections.local.yaml`. If you
+run it again, it keeps the files and keys you already have. Keep
+`.env` and `secrets/` private.
 
 ### Register your Oracle database
 
-Ask your DBA for the listener hostname, port, service name or SID, and
-schemas your account may read. For example, edit the first entry of
-`config/connections.local.yaml` as follows. Replace values and keep
-the disabled production entry if you plan to use a team mode later.
+Ask your database administrator for the **hostname**, **listener port**,
+**service name** or **SID**, and **schemas** you are allowed to read.
+Open `config/connections.local.yaml` in your editor. Here is an example
+of the first entry after editing it.
 
 ```yaml
 connections:
@@ -71,55 +53,64 @@ connections:
     host: oracle-dev.example.com
     port: 1521
     service_name: appdev.example.com
-    driver_mode: thin
     credential_strategy: personal
     enabled: true
     authentication_enabled: false
     allowed_schemas: [APP_DATA]
     allowed_operations: [metadata, read]
+    max_rows: 5000
 ```
 
-- The `id` is a stable name for the MCP client. It must match
-  `ORACLE_MCP_LOCAL_CONNECTION_ID`. The `host` is the Oracle listener's
-  hostname or IP, without a URL scheme. Set exactly one of
-  `service_name` or `sid`.
-- Keep credentials in `.env` for personal mode, or enter them in the
-  browser in team modes. The registry holds database descriptors and policy.
-- Oracle must be reachable from the **container**. Inside it,
-  `localhost` is the gateway container. For Oracle running on the Docker
-  host, Docker Desktop provides `host.docker.internal`. On Docker Engine
-  on Linux, you can map that hostname to `host-gateway` for `app` using
-  a Compose override. The listener must accept traffic from that network.
-- For TCPS, set `tls: true` and follow the
-  [network and TLS guide](operations.md#oracle-network-and-tls).
+- Replace `oracle-dev.example.com`, `1521`, `appdev.example.com`, and
+  `APP_DATA` with your actual values. If your administrator gives you a
+  SID, replace the `service_name` line with `sid: YOUR_SID`.
+- Use a hostname or IP for `host`. For an Oracle database that runs on
+  the same computer as Docker, use the host address visible from the
+  container. [Oracle network and TLS](operations.md#oracle-network-and-tls)
+- Repeat the entry for each additional database and give it a unique
+  `id`. To use the supplied production entry, fill in its values, set
+  explicit schemas, and change its `enabled` value to `true`.
+- Enter your Oracle username and password in the browser in step 4.
+  The YAML file only holds the database address and settings.
 
 ### 3. Start the containers
 
 ```bash
-docker compose config --quiet
 docker compose build migrate
 docker compose up -d --wait
-docker compose ps -a
 curl -fsS http://localhost:8010/readyz
 ```
 
-You should see `postgres` and `app` running and healthy, and `migrate`
-exited with code 0. The response should include `"status":"ready"`
-and one registered connection. To check the mounted configuration when
-troubleshooting, use the validation command below.
+The first build may take a few minutes. Readiness should return
+`{"status":"ready","registered_connections":1}` for one enabled
+database. Check `docker compose ps -a` if it fails. **postgres** and
+**app** should be healthy and **migrate** should exit with code 0.
+[Startup troubleshooting](troubleshooting.md)
 
-```bash
-docker compose run --rm --no-deps migrate python scripts/validate_config.py
-```
+### 4. Sign in on the portal
 
-A successful validation checks settings and YAML. The next step tests
-the external Oracle account and grants.
+1. Open the portal at the URL below. Copy the value after
+   `ORACLE_MCP_LOCAL_MCP_TOKEN=` in the project's `.env` file and paste
+   it into **Local access key**. [Open the portal](http://localhost:8010/portal)
+2. Open **My Oracle accounts**, then choose **Add account** next to your
+   database. Enter the Oracle username and password for that database.
+3. Keep **Until you remove access**, or choose **For 30 days**. Click
+   **Check and save account**. Repeat this step for each additional
+   Oracle database you want to use.
+
+To update a password or remove access later, return to **My Oracle
+accounts**. Signing out of the portal closes the browser session.
+Stopping with `docker compose down` keeps your accounts in PostgreSQL.
+Keep the `postgres-data` volume and the same files in `secrets/` when you
+recreate the containers.
 
 ### Verify the MCP and the Oracle login
 
-Add `http://localhost:8010/mcp` as a **Streamable HTTP** server and use
-`Authorization: Bearer <personal MCP token>`. Run `list_connections`
-and check that it contains your chosen ID. Use that ID for the first query.
+In the assistant you run on this computer, save a **Streamable HTTP**
+server with URL `http://localhost:8010/mcp` and the header
+`Authorization: Bearer <local access key>`. Use the same key from step 4.
+Ask the assistant to call `list_connections` and confirm your database
+ID. Then ask it to call `execute_query` using that ID.
 
 ```json
 {
@@ -128,17 +119,18 @@ and check that it contains your chosen ID. Use that ID for the first query.
 }
 ```
 
-Use those arguments with `execute_query`. A successful result includes
-`"status":"success"` and `"rows":[["1"]]`. If the target appears but the
-query fails, use [Oracle connection diagnostics](troubleshooting.md).
+A successful result contains `"status":"success"` and
+`"rows":[["1"]]`. Start another chat with the same saved MCP connection
+and repeat the query to verify that it uses the linked account.
+[Client-specific settings](clients.md) · [Oracle connection diagnostics](troubleshooting.md)
 
-To try the same flow from the host, install [uv](https://docs.astral.sh/uv/)
-and enter the generated MCP token at the hidden prompt. Edit the target ID
-in the command if you chose a different one.
+For a terminal-only check, install uv and use the bundled client. At the
+hidden prompt, paste your local access key, then press Enter.
+[Install uv](https://docs.astral.sh/uv/)
 
 ```bash
 uv sync --frozen
-printf 'Personal MCP token: '
+printf 'Local access key: '
 IFS= read -rs ORACLE_MCP_ACCESS_TOKEN
 printf '\n'
 export ORACLE_MCP_ACCESS_TOKEN
@@ -148,10 +140,8 @@ uv run --frozen python scripts/mcp_client.py --bearer query \
 unset ORACLE_MCP_ACCESS_TOKEN
 ```
 
-In personal mode, manage the account and target by editing `.env` and the
-registry and rerunning `docker compose up -d --wait`. The browser
-account and admin portal requires an interactive sign-in mode. To stop the
-stack and keep PostgreSQL data and credentials, run `docker compose down`.
+If you chose a different port or database ID, update those arguments and
+pass `--url http://localhost:PORT/mcp` before `--bearer`.
 
 ## Try the synthetic lab
 

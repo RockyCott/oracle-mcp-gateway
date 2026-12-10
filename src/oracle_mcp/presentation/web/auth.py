@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import secrets
 import uuid
+from dataclasses import replace
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
@@ -33,7 +34,7 @@ Token = Annotated[str, Form(min_length=32, max_length=256)]
 def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> APIRouter:
     router = APIRouter(include_in_schema=False)
     container, settings = web.container, web.settings
-    if settings.auth_provider is AuthenticationProvider.LOCAL:
+    if settings.auth_provider is AuthenticationProvider.LOCAL and web.local_auth is None:
         return router
     keycloak = (
         KeycloakWebClient(settings)
@@ -56,17 +57,27 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
             ),
         )
 
-    async def open_session(request: Request, principal: Principal, target: str) -> Response:
-        identity = await container.identities.login(principal)
+    async def open_session(
+        request: Request,
+        principal: Principal,
+        user_id: uuid.UUID,
+        target: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> Response:
         previous = await container.web_sessions.load(request.cookies.get(web.session_cookie))
         if previous is not None:
             await container.web_sessions.revoke(previous.user_id, previous.id)
         token = await container.web_sessions.create(
-            principal, identity.user_id, request.headers.get("user-agent")
+            principal,
+            user_id,
+            request.headers.get("user-agent"),
+            ttl_seconds=ttl_seconds,
         )
         await audit("auth.web_login", "succeeded", principal)
         response = RedirectResponse(target, status_code=303)
-        web.set_session(response, token)
+        caps = [ttl for ttl in (ttl_seconds, settings.web_session_ttl) if ttl is not None]
+        web.set_session(response, token, ttl_seconds=min(caps) if caps else None)
         response.delete_cookie(web.login_cookie, path="/", secure=settings.secure_cookies)
         return response
 
@@ -86,6 +97,14 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
                 browser_secret=secret,
             )
             response: Response = RedirectResponse(start.url, status_code=303)
+        elif web.local_auth is not None:
+            response = web.render(
+                request,
+                "local_login.html",
+                login_csrf=web.login_csrf(secret),
+                next=target,
+                error="",
+            )
         else:
             response = web.render(
                 request,
@@ -97,6 +116,9 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
                 client_name="",
                 redirect_host="",
                 scopes=[],
+                remember=settings.allow_persistent_credentials,
+                remember_days=settings.persistent_credential_ttl // 86_400,
+                consent_only=False,
                 action="/auth/login",
                 error="",
             )
@@ -130,7 +152,10 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
         except OracleMCPError as exc:
             await audit("auth.web_login", "failed", reason=exc.code)
             raise
-        return await open_session(request, principal, web.safe_next(payload["next"]))
+        identity = await container.identities.login(principal)
+        return await open_session(
+            request, principal, identity.user_id, web.safe_next(payload["next"])
+        )
 
     @router.post("/auth/logout")
     async def logout(request: Request) -> Response:
@@ -144,6 +169,32 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
             allow_form_redirect(request, settings.realm_url)
         web.clear_session(response)
         return response
+
+    if web.local_auth is not None:
+        local_auth = web.local_auth
+
+        @router.post("/auth/login")
+        async def local_web_login(
+            request: Request,
+            csrf: Token,
+            access_key: Token,
+            next: Annotated[str, Form(max_length=512)] = "/portal",
+        ) -> Response:
+            web.require_login_csrf(request, csrf)
+            target = web.safe_next(next)
+            principal = await local_auth.browser_principal(access_key)
+            if principal is None:
+                await audit("auth.web_login", "failed", reason="access_key")
+                return web.render(
+                    request,
+                    "local_login.html",
+                    status_code=401,
+                    login_csrf=csrf,
+                    next=target,
+                    error="LOGIN_REJECTED",
+                )
+            identity = await container.identities.login(principal)
+            return await open_session(request, principal, identity.user_id, target)
 
     if oauth is None:
         return router
@@ -172,6 +223,16 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
             scope_limited=not browser,
         )
 
+    def policy(requested: CredentialPersistence | None) -> CredentialPersistence:
+        if not settings.allow_persistent_credentials:
+            return CredentialPersistence.SESSION
+        return requested or CredentialPersistence.UNTIL_REVOKED
+
+    def selected_ttl(persistence: CredentialPersistence) -> int | None:
+        if persistence is CredentialPersistence.PERSISTED:
+            return settings.persistent_credential_ttl
+        return None
+
     @router.post("/auth/login")
     async def oracle_web_login(
         request: Request,
@@ -180,6 +241,7 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
         username: Username,
         password: Password,
         next: Annotated[str, Form(max_length=512)] = "/portal",
+        persistence_mode: Annotated[CredentialPersistence | None, Form()] = None,
     ) -> Response:
         web.require_login_csrf(request, csrf)
         try:
@@ -198,11 +260,26 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
                 client_name="",
                 redirect_host="",
                 scopes=[],
+                remember=settings.allow_persistent_credentials,
+                remember_days=settings.persistent_credential_ttl // 86_400,
+                consent_only=False,
                 action="/auth/login",
                 error=exc.code,
             )
         principal = principal_for(connection, username, browser=True)
-        return await open_session(request, principal, web.safe_next(next))
+        identity = await container.identities.login(principal)
+        persistence = policy(persistence_mode)
+        if persistence is not CredentialPersistence.SESSION:
+            await container.accounts.store_validated(
+                identity, connection, username, password, persistence, principal.session_id
+            )
+        return await open_session(
+            request,
+            principal,
+            identity.user_id,
+            web.safe_next(next),
+            ttl_seconds=selected_ttl(persistence),
+        )
 
     @router.get("/auth/oracle/login")
     async def oauth_login(
@@ -211,6 +288,7 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
         pending = await oauth.pending(tx)
         if pending is None:
             raise OracleMCPError("TRANSACTION_EXPIRED", "The authorization expired.", 400)
+        user = await web.optional_user(request) if settings.allow_persistent_credentials else None
         secret, _ = web.login_secret(request)
         redirect_uri = str(pending.params.redirect_uri)
         # Browsers apply form-action to the redirect that returns to the client.
@@ -218,13 +296,17 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
         response = web.render(
             request,
             "oracle_login.html",
+            user=user,
             targets=_targets(web),
-            login_csrf=web.login_csrf(secret),
+            login_csrf=user.session.csrf if user is not None else web.login_csrf(secret),
             next="",
             transaction=tx,
             client_name=pending.client_name,
             redirect_host=urlsplit(redirect_uri).netloc or urlsplit(redirect_uri).scheme,
             scopes=pending.params.scopes or oauth.required_scopes,
+            remember=settings.allow_persistent_credentials,
+            remember_days=settings.persistent_credential_ttl // 86_400,
+            consent_only=user is not None,
             action="/auth/oracle/login",
             error="",
         )
@@ -236,16 +318,34 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
         request: Request,
         csrf: Token,
         transaction: Token,
-        connection_id: Annotated[str, Form(min_length=3, max_length=63)],
-        username: Username,
-        password: Password,
+        connection_id: Annotated[str, Form(min_length=3, max_length=63)] = "",
+        username: Username = "",
+        password: Password = "",
+        persistence_mode: Annotated[CredentialPersistence | None, Form()] = None,
     ) -> Response:
-        web.require_login_csrf(request, csrf)
         pending = await oauth.pending(transaction)
         if pending is None:
             raise OracleMCPError("TRANSACTION_EXPIRED", "The authorization expired.", 400)
         redirect_uri = str(pending.params.redirect_uri)
         allow_form_redirect(request, redirect_uri)
+        persistence = policy(persistence_mode)
+        ttl_seconds = selected_ttl(persistence)
+        if not (connection_id or username or password) and settings.allow_persistent_credentials:
+            user = await web.require_post(request)
+            principal = replace(
+                user.session.principal, session_id=secrets.token_urlsafe(24), scope_limited=True
+            )
+            location = await oauth.complete_authorization(
+                transaction, principal, user.identity.user_id, refresh_ttl_seconds=ttl_seconds
+            )
+            if location is None:
+                raise OracleMCPError("TRANSACTION_EXPIRED", "The authorization expired.", 400)
+            await audit(
+                "auth.oauth_authorized", "succeeded", principal, client_id=pending.client_id
+            )
+            return RedirectResponse(location, status_code=303)
+
+        web.require_login_csrf(request, csrf)
         try:
             connection = await verify(connection_id, username, password)
         except OracleMCPError as exc:
@@ -262,27 +362,35 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
                 client_name=pending.client_name,
                 redirect_host=urlsplit(redirect_uri).netloc or urlsplit(redirect_uri).scheme,
                 scopes=pending.params.scopes or oauth.required_scopes,
+                remember=settings.allow_persistent_credentials,
+                remember_days=settings.persistent_credential_ttl // 86_400,
+                consent_only=False,
                 action="/auth/oracle/login",
                 error=exc.code,
             )
         principal = principal_for(connection, username, browser=False)
         identity = await container.identities.login(principal)
-        # Store the session credential first: a code must never exist without it.
-        await container.credentials.store(
+
+        async def store_account() -> None:
+            await container.accounts.store_validated(
+                identity, connection, username, password, persistence, principal.session_id
+            )
+
+        location = await oauth.complete_authorization(
+            transaction,
             principal,
             identity.user_id,
-            connection,
-            username,
-            password,
-            CredentialPersistence.SESSION,
-            session_id=principal.session_id,
+            refresh_ttl_seconds=ttl_seconds,
+            before_grant=store_account,
         )
-        location = await oauth.complete_authorization(transaction, principal, identity.user_id)
         if location is None:
-            assert principal.session_id is not None
-            await container.credentials.revoke_session(principal.session_id)
             raise OracleMCPError("TRANSACTION_EXPIRED", "The authorization expired.", 400)
         await audit("auth.oauth_authorized", "succeeded", principal, client_id=pending.client_id)
+        if persistence is not CredentialPersistence.SESSION:
+            browser = replace(principal, scope_limited=False, session_id=secrets.token_urlsafe(24))
+            return await open_session(
+                request, browser, identity.user_id, location, ttl_seconds=ttl_seconds
+            )
         response = RedirectResponse(location, status_code=303)
         response.delete_cookie(web.login_cookie, path="/", secure=settings.secure_cookies)
         return response

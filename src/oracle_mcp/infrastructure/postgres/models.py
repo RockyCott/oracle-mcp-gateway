@@ -289,7 +289,7 @@ class WebSession(UUIDPrimaryKeyMixin, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -349,6 +349,7 @@ class OAuthGrant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Boolean, default=True, server_default=text("true"), nullable=False
     )
     family_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    refresh_ttl_seconds: Mapped[int | None]
     principal: Mapped[dict[str, Any]] = mapped_column(
         JSON, default=dict, server_default=text("'{}'"), nullable=False
     )

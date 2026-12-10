@@ -53,6 +53,12 @@ def build_portal_router(web: WebContext, oauth: PostgresOAuthProvider | None) ->
         ]
 
     def persistence(value: str) -> CredentialPersistence:
+        if not value:
+            return (
+                CredentialPersistence.UNTIL_REVOKED
+                if settings.allow_persistent_credentials
+                else CredentialPersistence.SESSION
+            )
         try:
             return CredentialPersistence(value)
         except ValueError as exc:
@@ -154,7 +160,7 @@ def build_portal_router(web: WebContext, oauth: PostgresOAuthProvider | None) ->
         user: Post,
         username: Annotated[str, Form(min_length=1, max_length=128)],
         password: Annotated[str, Form(min_length=1, max_length=1024)],
-        persistence_mode: Annotated[str, Form()] = "session",
+        persistence_mode: Annotated[str, Form()] = "",
     ) -> Response:
         try:
             await container.accounts.complete_challenge(
@@ -183,7 +189,7 @@ def build_portal_router(web: WebContext, oauth: PostgresOAuthProvider | None) ->
         user: Post,
         username: Annotated[str, Form(min_length=1, max_length=128)],
         password: Annotated[str, Form(min_length=1, max_length=1024)],
-        persistence_mode: Annotated[str, Form()] = "session",
+        persistence_mode: Annotated[str, Form()] = "",
     ) -> Response:
         try:
             await container.accounts.link_directly(
