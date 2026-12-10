@@ -22,7 +22,7 @@ from oracle_mcp.application.identity_service import ResolvedIdentity
 from oracle_mcp.application.metadata_service import OBJECT_TYPES
 from oracle_mcp.application.operations import OperationContext
 from oracle_mcp.container import Container
-from oracle_mcp.domain.connections import CredentialStrategy, DatabaseConnection
+from oracle_mcp.domain.connections import MAX_QUERY_ROWS, CredentialStrategy, DatabaseConnection
 from oracle_mcp.domain.credentials import CredentialMode
 from oracle_mcp.domain.errors import OracleMCPError
 from oracle_mcp.domain.identity import AuthenticationProvider
@@ -544,7 +544,7 @@ def build_mcp(container: Container, auth: AuthProvider) -> FastMCP:
             dict[str, Any] | None, Field(description="Values for the placeholders.")
         ] = None,
         credential_mode: Mode = "auto",
-        max_rows: Annotated[int | None, Field(ge=1, le=10_000)] = None,
+        max_rows: Annotated[int | None, Field(ge=1, le=MAX_QUERY_ROWS)] = None,
     ) -> Result:
         """Run one audited, bounded, read-only SELECT.
 

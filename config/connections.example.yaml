@@ -15,7 +15,7 @@ connections:
     allowed_operations: [metadata, read, change_request]
     query_timeout_seconds: 20
     connection_timeout_seconds: 10
-    max_rows: 500
+    max_rows: 5000
     max_response_bytes: 1048576
     max_concurrency: 4
     approval_required: false
@@ -35,7 +35,7 @@ connections:
     allowed_operations: [metadata, read, change_request]
     query_timeout_seconds: 15
     connection_timeout_seconds: 10
-    max_rows: 200
+    max_rows: 5000
     max_response_bytes: 524288
     max_concurrency: 8
     approval_required: true

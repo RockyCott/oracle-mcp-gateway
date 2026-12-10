@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from oracle_mcp.domain.connections import DEFAULT_QUERY_ROWS, MAX_QUERY_ROWS
 from oracle_mcp.domain.identity import AuthenticationProvider
 
 
@@ -74,7 +75,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     query_timeout: int = Field(default=20, ge=1, le=300)
-    max_query_rows: int = Field(default=500, ge=1, le=10_000)
+    max_query_rows: int = Field(default=DEFAULT_QUERY_ROWS, ge=1, le=MAX_QUERY_ROWS)
     max_response_bytes: int = Field(default=1_048_576, ge=1024, le=10_485_760)
     max_sql_bytes: int = Field(default=100_000, ge=1_000, le=1_000_000)
     max_lob_bytes: int = Field(default=65_536, ge=256, le=1_048_576)
