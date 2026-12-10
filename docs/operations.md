@@ -5,8 +5,8 @@
 Open the gateway's public base URL, then **Open the portal**. With the default
 local port, the dashboard is [http://localhost:8010/portal](http://localhost:8010/portal).
 In a team deployment, use the HTTPS origin instead. The portal signs in
-through Keycloak or Oracle-backed OAuth, depending on the server mode.
-Personal mode uses operator settings and the MCP bearer.
+with the local access key, Oracle credentials, or Keycloak, depending
+on the server mode.
 
 | Page | Use it to |
 | --- | --- |
@@ -52,6 +52,24 @@ disabled. Additional targets can have their own IDs and policies.
 Changing a physical descriptor can quarantine stored credentials. Check
 **My Oracle accounts** after changing a target.
 
+### Query limits
+
+New configurations allow **5,000 rows per SQL query** by default. Each
+target has a `max_rows` setting. The gateway uses the smallest of the
+target's value, `ORACLE_MCP_MAX_QUERY_ROWS` (also 5,000 by default),
+and a smaller `max_rows` provided by the caller. The supported maximum
+is 10,000 rows. The target and global `max_response_bytes` limits can
+stop a wide query sooner.
+
+To increase a target to 8,000 rows, set `max_rows: 8000` in that YAML
+entry and `ORACLE_MCP_MAX_QUERY_ROWS=8000` or higher in `.env`. Run
+`docker compose up -d --wait` to apply the environment setting. For a
+YAML-only change, run `docker compose restart app`. Check the effective
+value in **Databases** in the portal or call `get_connection`.
+
+Existing registry files keep their explicit caps. For a large result,
+use a stable sort order and fetch it in smaller pages. [Query examples](usage.md#run-a-bounded-read)
+
 ### Oracle network and TLS
 
 Verify the listener is reachable from the actual app network. If the
@@ -85,8 +103,10 @@ direct value. Bootstrap creates files with secrets in a private directory.
 | Where | Value |
 | --- | --- |
 | `.env` | `ORACLE_MCP_AUTH_PROVIDER`, `ORACLE_MCP_ENVIRONMENT`, `ORACLE_MCP_HTTP_PORT`, `ORACLE_MCP_PUBLIC_BASE_URL`, allowed hosts, origins, proxy IPs, and OIDC settings. |
-| `.env` for personal mode | `ORACLE_MCP_LOCAL_CONNECTION_ID`, `ORACLE_MCP_LOCAL_USERNAME`, `ORACLE_MCP_LOCAL_PASSWORD`, and `ORACLE_MCP_LOCAL_MCP_TOKEN`. |
+| `.env` for personal mode | `ORACLE_MCP_LOCAL_MCP_TOKEN` is the browser access key and MCP bearer. Set `ORACLE_MCP_LOCAL_CONNECTION_ID` only to limit the gateway to one target. |
 | `.env` for direct Oracle OAuth | `ORACLE_MCP_ORACLE_AUTH_CONNECTION_IDS`, `ORACLE_MCP_ORACLE_ROLE_MAPPINGS`, and optional `ORACLE_MCP_ORACLE_ADMIN_USERNAMES`. |
+| `.env` for query limits | `ORACLE_MCP_MAX_QUERY_ROWS` and `ORACLE_MCP_MAX_RESPONSE_BYTES` cap individual reads. |
+| `.env` for sign-in duration | `ORACLE_MCP_PERSISTENT_CREDENTIAL_TTL` defaults to 2,592,000 seconds for the 30-day option. `ORACLE_MCP_WEB_SESSION_TTL`, `ORACLE_MCP_WEB_SESSION_IDLE_TTL`, and `ORACLE_MCP_OAUTH_REFRESH_TOKEN_TTL` can cap sessions. |
 | `secrets/database_url`, `secrets/postgres_password` | Gateway PostgreSQL URL using `postgresql+asyncpg` and password for the bundled PostgreSQL. Oracle listener addresses go in the registry. |
 | `secrets/encryption_keys` | Versioned Fernet key ring, such as `current:<key>,previous:<key>`. Keep old keys needed for retained records. |
 | `secrets/web_session_secret`, `secrets/web_client_secret` | The portal's signing secret and its confidential Keycloak client's secret. |
@@ -100,6 +120,20 @@ The sample [.env.example](../.env.example) lists direct settings. The
 When using Compose, pass settings absent from the base service environment
 through a deliberate override. Never share unredacted `docker compose config`
 output. Use `docker compose config --quiet` for a syntax check.
+
+To use the new browser setup on an older personal installation, remove
+`ORACLE_MCP_LOCAL_USERNAME` and `ORACLE_MCP_LOCAL_PASSWORD` from `.env`.
+Keep the generated key. Remove `ORACLE_MCP_LOCAL_CONNECTION_ID` if you
+want to show every enabled database. Rebuild, start Compose, then add
+your accounts in the portal. Existing browser or OAuth sessions and
+Oracle account links with an expiry keep it. Choose **Until you remove
+access** the next time you authorize or save an account.
+
+To revoke a local access key, generate a new value with
+`python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`, replace
+the value of `ORACLE_MCP_LOCAL_MCP_TOKEN` in `.env`, and run
+`docker compose up -d --wait`. Sign in to the portal and update the MCP
+client with the new key. The gateway keeps your saved Oracle accounts.
 
 To validate the deployed file mounts without connecting to external services,
 run the command below after building the migration image.

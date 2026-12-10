@@ -38,7 +38,7 @@ flowchart LR
 
 | I want to… | Mode | First step |
 | --- | --- | --- |
-| Run it on my computer with my own Oracle account | `local` | [Start one read-only gateway](docs/getting-started.md#personal-mode-with-your-oracle-account). |
+| Run it on my computer with my own Oracle account | `local` | [Run the personal quickstart](#personal-quickstart). |
 | Let several users sign in with their Oracle accounts, without Keycloak | `oracle` | [Enable Oracle-backed browser sign-in](docs/authentication.md#oracle-backed-oauth). |
 | Try a multi-user setup without using real data | `keycloak` | [Run the synthetic lab](docs/getting-started.md#try-the-synthetic-lab). |
 | Deploy for a team with centralized sign-in | `keycloak` | [Deploy over HTTPS](docs/deployment.md) and [onboard users](docs/authentication.md#onboard-and-offboard-users). |
@@ -52,40 +52,64 @@ credentials are supplied. The same mode applies to an entire gateway.
 
 ## Personal quickstart
 
-Install [Docker with Compose](https://docs.docker.com/compose/install/),
-Git, and Python 3.12 or later. Run `docker info` and
-`docker compose version` to check that the Docker engine and Compose
-are available.
+Install Git, Python 3.12–3.14, and Docker with Compose. Start Docker
+and connect to your VPN if your Oracle database requires it.
+[Install Docker Compose](https://docs.docker.com/compose/install/)
 
-```bash
-git clone https://github.com/RockyCott/oracle-mcp-gateway.git
-cd oracle-mcp-gateway
-python3 scripts/bootstrap_local.py --auth-provider local
-```
+1. Clone the repository and generate your local settings.
 
-Edit **two files**.
+   ```bash
+   git clone https://github.com/RockyCott/oracle-mcp-gateway.git
+   cd oracle-mcp-gateway
+   python3 scripts/bootstrap_local.py
+   ```
 
-- In `.env`, set `ORACLE_MCP_AUTH_PROVIDER=local`,
-  `ORACLE_MCP_LOCAL_CONNECTION_ID=oracle-develop`, and fill in
-  `ORACLE_MCP_LOCAL_USERNAME` and `ORACLE_MCP_LOCAL_PASSWORD`.
-  Keep the generated `ORACLE_MCP_LOCAL_MCP_TOKEN` for the client.
-- In `config/connections.local.yaml`, edit the `oracle-develop` entry.
-  Set its `host`, `port`, `service_name` (or `sid`), and
-  `allowed_schemas`. Use an account with the database grants needed
-  for your reads. [Target configuration example](docs/getting-started.md#register-your-oracle-database)
+2. Open `config/connections.local.yaml`. For the first database, replace
+   `host`, `port`, `service_name`, and `allowed_schemas` with the values
+   from your database administrator. Leave the example production entry
+   disabled until you have its details.
+   [See a filled-in example](docs/getting-started.md#register-your-oracle-database)
 
-```bash
-docker compose build migrate
-docker compose up -d --wait
-curl -fsS http://localhost:8010/readyz
-```
+3. Start the gateway.
 
-Expect `{"status":"ready","registered_connections":1}`. That means
-PostgreSQL and the gateway registry are ready. Add
-`http://localhost:8010/mcp` to a Streamable HTTP client and configure
-`Authorization: Bearer <ORACLE_MCP_LOCAL_MCP_TOKEN>` with the generated
-value. Call `list_connections`, then run a [read-only query](docs/getting-started.md#verify-the-mcp-and-the-oracle-login)
-to check the actual Oracle login. The Oracle password stays on the server.
+   ```bash
+   docker compose build migrate
+   docker compose up -d --wait
+   ```
+
+4. Open the portal. Paste the value of `ORACLE_MCP_LOCAL_MCP_TOKEN` from
+   `.env` as the **Local access key**. Under **My Oracle accounts**, choose
+   **Add account** next to the database and enter your Oracle username
+   and password. **Until you remove access** is selected by default.
+   Choose **For 30 days** if you want that database sign-in to expire.
+   [Open the portal](http://localhost:8010/portal)
+
+5. Add `http://localhost:8010/mcp` to your local assistant as a
+   **Streamable HTTP** connection. Set its `Authorization` header to
+   `Bearer <local access key>` and save the configuration for future chats.
+   Ask the assistant to list the databases and run
+   `SELECT 1 AS HEALTH_CHECK FROM DUAL` on your selected target.
+   [Client setup](docs/clients.md) · [First query](docs/getting-started.md#verify-the-mcp-and-the-oracle-login)
+
+The database accounts are encrypted and saved in the gateway. New chats
+reuse the same assistant configuration and saved accounts. The default
+query limit is **5,000 rows per database**. The response-size limit can
+stop a wide result sooner. [Query limits](docs/operations.md#query-limits)
+
+### Set it up with an AI assistant
+
+Copy this prompt into Codex, Claude, or another assistant that can run
+commands on your computer.
+
+> Set up Oracle MCP Gateway in personal Docker mode using this README.
+> Check that Git, Python and Docker Compose are installed, clone the
+> repository if needed, and run the bootstrap script. Pause when I need
+> to edit `config/connections.local.yaml`. Tell me the exact file and
+> which fields to fill in. Once I confirm, start the containers and check
+> readiness. Show me the portal URL, where to find my local access key,
+> and where to enter my Oracle login. Keep all secrets out of the chat.
+> Help me configure the local MCP connection and run a read-only
+> `SELECT 1` to confirm it works.
 
 ## Where to go next
 

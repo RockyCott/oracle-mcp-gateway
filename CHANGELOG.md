@@ -14,3 +14,8 @@
 - Add an authorized connection-capabilities resource with a tool fallback.
 - Generate personal setup settings with standard-library Python, add a bearer
   smoke client, and use app readiness in Compose.
+- Raise the default result limit to 5,000 rows per database and fetch
+  results in bounded batches.
+- Remember encrypted Oracle accounts and Oracle-backed assistant
+  authorization across chats by default, with a 30-day option.
+- Add browser setup for the local, read-only Docker gateway.
