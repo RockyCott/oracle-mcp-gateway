@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import icon with context %}
+{% from "components.html" import icon, remember_access with context %}
 {% block title %}{{ t("Add account") }}{% endblock %}
 {% block content %}
 <h1>{{ t("Add Oracle account") }}</h1>
@@ -14,11 +14,12 @@
 <input id="username" type="text" name="username" maxlength="128" value="{{ username }}" autocomplete="off" required>
 <label for="password">{{ t("Password") }}</label>
 <input id="password" type="password" name="password" maxlength="1024" autocomplete="off" required{% if error %} aria-invalid="true" aria-describedby="credential-error"{% endif %}>
-<fieldset><legend>{{ t("How long may we store your password?") }}</legend>
-<label class="choice"><input type="radio" name="persistence_mode" value="session" checked><span>{{ t("Only during this session, for up to 1 hour. You will need to add it again afterwards.") if session_hours == 1 else t("Only during this session, for up to {hours} hours. You will need to add it again afterwards.", hours=("%g" | format(session_hours)).replace(".", "," if lang == "es" else ".")) }}</span></label>
-{% if allow_persistent %}<label class="choice"><input type="radio" name="persistence_mode" value="persisted"><span>{{ t("Store with encryption for up to {days} days. I authorize the server to decrypt the password to connect to Oracle on my behalf.", days=persistent_days) }}</span></label>
-{% else %}<p class="muted">{{ t("This portal does not allow storing your password for future sessions.") }}</p>{% endif %}
-</fieldset>
+{% if allow_persistent %}
+<p class="muted">{{ t("Oracle MCP encrypts your password and uses it to connect on your behalf.") }}</p>
+{{ remember_access(persistent_days) }}
+{% else %}
+<p class="muted">{{ t("Only during this session, for up to {hours} hours. You will need to add it again afterwards.", hours="%g" | format(session_hours)) }}</p>
+{% endif %}
 <button class="primary-action" type="submit">{{ t("Check and save account") }} {{ icon("arrow") }}</button><a class="button quiet" href="/portal/accounts">{{ t("Cancel") }}</a>
 </form></div></div>
 {% endblock %}

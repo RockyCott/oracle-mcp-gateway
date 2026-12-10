@@ -32,6 +32,7 @@ from oracle_mcp.presentation.web.copy import (
 
 WEB_ROOT = Path(__file__).parent
 LANGUAGES = ("en",)
+_BROWSER_COOKIE_MAX_AGE = 400 * 86_400
 
 
 class LoginRequired(Exception):
@@ -136,7 +137,12 @@ class WebContext:
             notices=NOTICES,
             **values,
         )
-        return HTMLResponse(html, status_code=status_code)
+        response = HTMLResponse(html, status_code=status_code)
+        if user is not None and user.session.expires_at is None and request.method == "GET":
+            token = request.cookies.get(self.session_cookie)
+            if token is not None:
+                self.set_session(response, token)
+        return response
 
     def error(
         self, request: Request, exc: OracleMCPError, user: PortalUser | None = None
@@ -195,11 +201,15 @@ class WebContext:
         if origin != self._origin:
             raise OracleMCPError("CSRF_FAILED", "Cross-origin request rejected.", 403)
 
-    def set_session(self, response: Response, token: str) -> None:
+    def set_session(
+        self, response: Response, token: str, *, ttl_seconds: int | None = None
+    ) -> None:
         response.set_cookie(
             self.session_cookie,
             token,
-            max_age=self.settings.web_session_ttl,
+            max_age=min(ttl_seconds, _BROWSER_COOKIE_MAX_AGE)
+            if ttl_seconds is not None
+            else _BROWSER_COOKIE_MAX_AGE,
             secure=self.settings.secure_cookies,
             httponly=True,
             # Lax lets the MCP client's account-link URL open with the user signed in.

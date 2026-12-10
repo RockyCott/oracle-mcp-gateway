@@ -11,12 +11,13 @@ from sqlalchemy import text, update
 from sqlalchemy.exc import DBAPIError
 
 from oracle_mcp.application.maintenance import cleanup_expired, rotate_encryption
+from oracle_mcp.application.session_service import WebSessionService
 from oracle_mcp.container import Container
 from oracle_mcp.domain.credentials import CredentialMode, CredentialPersistence, CredentialState
 from oracle_mcp.domain.errors import OracleMCPError
 from oracle_mcp.domain.identity import Principal
 from oracle_mcp.infrastructure.encryption import CredentialCipher
-from oracle_mcp.infrastructure.postgres.models import WebSession
+from oracle_mcp.infrastructure.postgres.models import CredentialBinding, WebSession
 from oracle_mcp.infrastructure.postgres.repositories import AuditFilter, AuditRecord
 
 Make = Callable[..., Principal]
@@ -80,6 +81,35 @@ async def test_session_credentials_belong_to_one_session(
     await container.credentials.revoke_session("one")
     with pytest.raises(OracleMCPError):
         await container.credentials.resolve(first, develop, CredentialMode.AUTO)
+
+
+async def test_remembered_password_is_shared_across_sessions_with_optional_expiry(
+    container: Container, make_principal: Make
+) -> None:
+    first, second = make_principal(session_id="one"), make_principal(session_id="two")
+    connection = container.registry.get("oracle-develop")
+    binding = await store(container, first, persistence=CredentialPersistence.UNTIL_REVOKED)
+    await container.credentials.revoke_session("one")
+    assert (await container.credentials.statuses(second, [connection]))[0].expires_at is None
+    resolved = await container.credentials.resolve(second, connection, CredentialMode.PERSONAL)
+    assert resolved.binding_id == str(binding)
+
+    assert await store(container, first, persistence=CredentialPersistence.PERSISTED) == binding
+    status = (await container.credentials.statuses(second, [connection]))[0]
+    assert status.expires_at is not None and status.validated_at is not None
+    assert status.expires_at - status.validated_at == timedelta(days=30)
+    async with container.sessions.begin() as session:
+        await session.execute(
+            update(CredentialBinding)
+            .where(CredentialBinding.id == binding)
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+    with pytest.raises(OracleMCPError) as expired:
+        await container.credentials.resolve(second, connection, CredentialMode.PERSONAL)
+    assert expired.value.code == "ORACLE_CREDENTIAL_INVALID"
+    report = await cleanup_expired(container.settings, container.sessions)
+    assert report.removed["expired_credential_passwords"] == 1
+    assert (await container.credentials.statuses(second, [connection]))[0].status == "expired"
 
 
 async def test_auto_mode_never_falls_back_after_invalidation_or_revocation(
@@ -162,7 +192,9 @@ async def test_browser_sessions_expire_idle_and_absolute(
 ) -> None:
     principal = make_principal(browser=True)
     identity = await container.identities.login(principal)
-    service = container.web_sessions
+    service = WebSessionService(
+        container.settings.model_copy(update={"web_session_idle_ttl": 1_800}), container.sessions
+    )
     token = await service.create(principal, identity.user_id, "agent")
     loaded = await service.load(token)
     assert loaded is not None and loaded.principal == principal
@@ -175,6 +207,23 @@ async def test_browser_sessions_expire_idle_and_absolute(
         async with container.sessions.begin() as session:
             await session.execute(update(WebSession).values({column: past}))
         assert await service.load(token) is None
+
+
+async def test_remembered_browser_session_has_no_fixed_or_idle_expiry(
+    container: Container, make_principal: Make
+) -> None:
+    principal = make_principal(browser=True)
+    identity = await container.identities.login(principal)
+    service = container.web_sessions
+    token = await service.create(principal, identity.user_id, "agent")
+    async with container.sessions.begin() as session:
+        await session.execute(
+            update(WebSession).values(last_seen_at=datetime.now(UTC) - timedelta(days=60))
+        )
+    loaded = await service.load(token)
+    assert loaded is not None and loaded.expires_at is None
+    assert await service.revoke(identity.user_id, loaded.id)
+    assert await service.load(token) is None
 
 
 async def test_disabled_user_is_denied_immediately(

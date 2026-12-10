@@ -18,6 +18,7 @@ class Settings(BaseSettings):
         env_prefix="ORACLE_MCP_",
         env_file=".env",
         env_file_encoding="utf-8",
+        env_parse_none_str="null",
         extra="ignore",
         hide_input_in_errors=True,
     )
@@ -86,10 +87,10 @@ class Settings(BaseSettings):
     max_concurrent_per_user: int = Field(default=4, ge=1, le=50)
     max_oracle_pools: int = Field(default=50, ge=1, le=1_000)
     pool_idle_seconds: int = Field(default=600, ge=30, le=86_400)
-    web_session_ttl: int = Field(default=28_800, ge=300, le=86_400)
-    web_session_idle_ttl: int = Field(default=1_800, ge=60, le=86_400)
+    web_session_ttl: int | None = Field(default=None, ge=300, le=2_592_000)
+    web_session_idle_ttl: int | None = Field(default=None, ge=60, le=86_400)
     oauth_access_token_ttl: int = Field(default=3_600, ge=60, le=86_400)
-    oauth_refresh_token_ttl: int = Field(default=28_800, ge=300, le=2_592_000)
+    oauth_refresh_token_ttl: int | None = Field(default=None, ge=300, le=2_592_000)
     allow_persistent_credentials: bool = True
     persistent_credential_ttl: int = Field(default=2_592_000, ge=3_600, le=31_536_000)
     change_max_affected_rows: int = Field(default=1_000, ge=1, le=1_000_000)
@@ -126,6 +127,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def enforce_production_security(self) -> Settings:
+        if self.auth_provider is AuthenticationProvider.KEYCLOAK:
+            if self.web_session_ttl is None:
+                self.web_session_ttl = 28_800
+            if self.web_session_idle_ttl is None:
+                self.web_session_idle_ttl = 1_800
         if self.auth_provider is AuthenticationProvider.LOCAL:
             loopback = {"localhost", "127.0.0.1", "::1", "[::1]"}
             if (

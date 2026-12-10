@@ -20,3 +20,9 @@
 {% macro page_header(title, description) -%}
 <header class="page-heading"><div><h1>{{ title }}</h1><p class="lead">{{ description }}</p></div>{% if caller is defined %}{{ caller() }}{% endif %}</header>
 {%- endmacro %}
+{% macro remember_access(days, consent_only=false) %}
+<fieldset><legend>{{ t("How long should this application stay authorized?") if consent_only else t("How long should we remember your Oracle account?") }}</legend>
+<label class="choice"><input type="radio" name="persistence_mode" value="until_revoked" checked><span>{{ t("Until you remove access") }}</span></label>
+<label class="choice"><input type="radio" name="persistence_mode" value="persisted"><span>{{ t("For {days} days", days=days) }}</span></label>
+</fieldset>
+{% endmacro %}

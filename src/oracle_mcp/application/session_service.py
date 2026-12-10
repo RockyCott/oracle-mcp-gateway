@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import ColumnElement, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from oracle_mcp.config.settings import Settings
@@ -23,7 +23,7 @@ class BrowserSession:
     principal: Principal
     csrf: str
     created_at: datetime
-    expires_at: datetime
+    expires_at: datetime | None
     last_seen_at: datetime
     user_agent: str | None
 
@@ -35,10 +35,18 @@ class WebSessionService:
         self._settings = settings
         self._sessions = sessions
 
-    async def create(self, principal: Principal, user_id: uuid.UUID, user_agent: str | None) -> str:
+    async def create(
+        self,
+        principal: Principal,
+        user_id: uuid.UUID,
+        user_agent: str | None,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> str:
         """Always mints a new identifier, which prevents session fixation."""
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
+        caps = [ttl for ttl in (ttl_seconds, self._settings.web_session_ttl) if ttl is not None]
         async with self._sessions.begin() as session:
             session.add(
                 WebSession(
@@ -49,7 +57,7 @@ class WebSessionService:
                     user_agent=(user_agent or "")[:255] or None,
                     created_at=now,
                     last_seen_at=now,
-                    expires_at=now + timedelta(seconds=self._settings.web_session_ttl),
+                    expires_at=now + timedelta(seconds=min(caps)) if caps else None,
                 )
             )
         return token
@@ -58,15 +66,12 @@ class WebSessionService:
         if not token or len(token) > 128:
             return None
         now = datetime.now(UTC)
-        idle_limit = now - timedelta(seconds=self._settings.web_session_idle_ttl)
         async with self._sessions.begin() as session:
             record = (
                 await session.execute(
                     select(WebSession).where(
                         WebSession.token_hash == token_hash(token),
-                        WebSession.revoked_at.is_(None),
-                        WebSession.expires_at > now,
-                        WebSession.last_seen_at > idle_limit,
+                        *self._active(now),
                     )
                 )
             ).scalar_one_or_none()
@@ -84,15 +89,22 @@ class WebSessionService:
                     select(WebSession)
                     .where(
                         WebSession.user_id == user_id,
-                        WebSession.revoked_at.is_(None),
-                        WebSession.expires_at > now,
-                        WebSession.last_seen_at
-                        > now - timedelta(seconds=self._settings.web_session_idle_ttl),
+                        *self._active(now),
                     )
                     .order_by(WebSession.created_at.desc())
                 )
             ).scalars()
             return [self._view(record, "") for record in records]
+
+    def _active(self, now: datetime) -> list[ColumnElement[bool]]:
+        conditions = [
+            WebSession.revoked_at.is_(None),
+            or_(WebSession.expires_at.is_(None), WebSession.expires_at > now),
+        ]
+        if self._settings.web_session_idle_ttl is not None:
+            idle_limit = now - timedelta(seconds=self._settings.web_session_idle_ttl)
+            conditions.append(WebSession.last_seen_at > idle_limit)
+        return conditions
 
     async def revoke(self, user_id: uuid.UUID, session_id: uuid.UUID) -> bool:
         async with self._sessions.begin() as session:

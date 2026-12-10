@@ -181,22 +181,20 @@ class CredentialService:
     ) -> str:
         """Encrypt and store an Oracle credential that was already validated."""
         now = datetime.now(UTC)
-        if persistence is CredentialPersistence.PERSISTED:
+        if persistence is not CredentialPersistence.SESSION:
             if not self._settings.allow_persistent_credentials:
                 raise OracleMCPError(
                     "PERSISTENCE_FORBIDDEN", "Persistent credentials are disabled by policy.", 403
                 )
             bound_session = None
-            expires_at = now + timedelta(
-                seconds=ttl_seconds or self._settings.persistent_credential_ttl
-            )
+            if ttl_seconds is None and persistence is CredentialPersistence.PERSISTED:
+                ttl_seconds = self._settings.persistent_credential_ttl
         else:
             if not session_id:
                 raise OracleMCPError("AUTHENTICATION_REQUIRED", "A login session is required.", 401)
             bound_session = session_id
-            expires_at = now + timedelta(
-                seconds=ttl_seconds or self._settings.direct_login_credential_ttl
-            )
+            ttl_seconds = ttl_seconds or self._settings.direct_login_credential_ttl
+        expires_at = now + timedelta(seconds=ttl_seconds) if ttl_seconds is not None else None
         encrypted = self.cipher().encrypt(password)
         async with self._sessions.begin() as session:
             record = (
@@ -242,7 +240,11 @@ class CredentialService:
             binding.encrypted_password = encrypted.ciphertext.encode("ascii")
             binding.encryption_key_id = encrypted.key_id
             binding.credential_version += 1
-            binding.persistence_mode = persistence.value
+            binding.persistence_mode = (
+                CredentialPersistence.PERSISTED.value
+                if bound_session is None
+                else persistence.value
+            )
             binding.status = CredentialState.VALID.value
             binding.validated_at = now
             binding.expires_at = expires_at

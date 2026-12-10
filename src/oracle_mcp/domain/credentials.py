@@ -25,6 +25,7 @@ class CredentialState(StrEnum):
 class CredentialPersistence(StrEnum):
     SESSION = "session"
     PERSISTED = "persisted"
+    UNTIL_REVOKED = "until_revoked"
 
 
 @dataclass(frozen=True, slots=True)
