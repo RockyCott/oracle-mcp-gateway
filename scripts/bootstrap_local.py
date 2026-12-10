@@ -40,9 +40,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8010)
     parser.add_argument("--keycloak-port", type=int, default=8080)
-    parser.add_argument(
-        "--auth-provider", choices=("local", "oracle", "keycloak"), default="keycloak"
-    )
+    parser.add_argument("--auth-provider", choices=("local", "oracle", "keycloak"), default="local")
     arguments = parser.parse_args()
 
     SECRETS.mkdir(mode=0o700, exist_ok=True)
@@ -80,12 +78,7 @@ def main() -> int:
         shutil.copyfile(ROOT / "config/connections.example.yaml", registry)
         print("Created config/connections.local.yaml: register your Oracle targets there.")
     personal_settings = (
-        (
-            "ORACLE_MCP_LOCAL_CONNECTION_ID=oracle-develop",
-            "ORACLE_MCP_LOCAL_USERNAME=",
-            "ORACLE_MCP_LOCAL_PASSWORD=",
-            f"ORACLE_MCP_LOCAL_MCP_TOKEN={secrets.token_urlsafe(32)}",
-        )
+        (f"ORACLE_MCP_LOCAL_MCP_TOKEN={secrets.token_urlsafe(32)}",)
         if arguments.auth_provider == "local"
         else ()
     )
@@ -116,7 +109,8 @@ def main() -> int:
     print("Created .env." if created else "Kept the existing .env.")
     print("Local secrets are ready in secrets/ and infra/keycloak/.env (never commit them).")
     if created and arguments.auth_provider == "local":
-        print("Set ORACLE_MCP_LOCAL_USERNAME and ORACLE_MCP_LOCAL_PASSWORD in .env.")
+        print(f"After Compose starts, open {base_url}/portal and enter your local access key.")
+        print("Find the key under ORACLE_MCP_LOCAL_MCP_TOKEN in .env.")
     return 0
 
 

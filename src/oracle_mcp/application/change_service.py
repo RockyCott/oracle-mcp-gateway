@@ -576,7 +576,7 @@ class ChangeService:
                 return ApprovalState.EXECUTION_UNKNOWN, None, translate(exc).code
             error = translate(exc)
             if error.code == "ORACLE_CREDENTIAL_INVALID" and credential.binding_id:
-                await self._credentials.mark_invalid(credential.binding_id)
+                await self._credentials.mark_invalid(credential.binding_id, credential.version)
             return ApprovalState.FAILED, 0, _error_label(error)
         except OracleMCPError as exc:
             return ApprovalState.FAILED, 0, _error_label(exc)

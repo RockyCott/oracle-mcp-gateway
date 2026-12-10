@@ -34,8 +34,9 @@
 {{ link("/portal/connections", t("Databases"), "database") }}
 {{ link("/portal/sessions", t("My sessions"), "sessions") }}
 {{ link("/portal/clients", t("Connect an assistant"), "assistant") }}
-<p class="nav-label">{{ t("Operations") }}</p>
+{% if provider != "local" %}<p class="nav-label">{{ t("Operations") }}</p>
 {{ link("/portal/requests", t("My requests"), "requests") }}
+{% endif %}
 {% if can("change_approve") %}{{ link("/portal/approvals", t("Approval center"), "approvals") }}{% endif %}
 {% if can("audit_read") or can("user_manage") %}<p class="nav-label">{{ t("Activity and administration") }}</p>{% endif %}
 {% if can("audit_read") %}{{ link("/portal/audit", t("Audit"), "audit") }}{% endif %}

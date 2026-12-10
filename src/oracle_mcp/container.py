@@ -64,7 +64,7 @@ class Container:
 
 def build_container(settings: Settings) -> Container:
     registry = ConnectionRegistry.from_yaml(settings.connections_config_path)
-    if settings.auth_provider is AuthenticationProvider.LOCAL:
+    if settings.auth_provider is AuthenticationProvider.LOCAL and settings.local_connection_id:
         registry = registry.for_personal_mode(settings.local_connection_id)
     engine = create_engine(settings)
     sessions = create_session_factory(engine)
@@ -85,7 +85,7 @@ def build_container(settings: Settings) -> Container:
         engine=engine,
         sessions=sessions,
         authorization=authorization,
-        identities=IdentityService(PrincipalRepository(sessions)),
+        identities=IdentityService(PrincipalRepository(sessions), settings),
         audit=audit,
         throttle=throttle,
         transactions=LoginTransactionRepository(sessions, credentials.cipher),

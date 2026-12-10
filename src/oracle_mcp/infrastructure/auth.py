@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
@@ -58,9 +59,17 @@ class LocalTokenVerifier(TokenVerifier):
 
     def __init__(self, settings: Settings) -> None:
         super().__init__(required_scopes=["oracle:read"])
-        self._digest = sha256(settings.resolve_secret("local_mcp_token").encode()).digest()
-        self._username = settings.resolve_secret("local_username").strip()
-        self._authority = f"urn:oracle-mcp:local:{settings.local_connection_id}"
+        key = settings.resolve_secret("local_mcp_token").encode()
+        self._digest = sha256(key).digest()
+        self._browser_session_key = hmac.digest(
+            key, b"Oracle MCP local browser session", "sha256"
+        ).hex()
+        self._username = settings.resolve_secret("local_username").strip() or "personal"
+        self._authority = (
+            "urn:oracle-mcp:local"
+            if settings.local_portal_enabled
+            else f"urn:oracle-mcp:local:{settings.local_connection_id}"
+        )
 
     async def verify_token(self, token: str) -> AccessToken | None:
         if not hmac.compare_digest(self._digest, sha256(token.encode()).digest()):
@@ -76,6 +85,26 @@ class LocalTokenVerifier(TokenVerifier):
                 "preferred_username": self._username,
                 "roles": ["oracle-user"],
             },
+        )
+
+    async def browser_principal(self, key: str) -> Principal | None:
+        token = await self.verify_token(key)
+        if token is None:
+            return None
+        principal = principal_from_access_token(token, AuthenticationProvider.LOCAL)
+        return replace(
+            principal,
+            display_name="Personal workspace",
+            scope_limited=False,
+            session_id=self._browser_session_key,
+        )
+
+    def valid_browser_session(self, principal: Principal) -> bool:
+        return (
+            principal.provider is AuthenticationProvider.LOCAL
+            and principal.authority == self._authority
+            and principal.external_subject == self._username
+            and hmac.compare_digest(principal.session_id or "", self._browser_session_key)
         )
 
 

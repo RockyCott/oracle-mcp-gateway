@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "components.html" import icon with context %}
+{% block title %}{{ t("Sign in to your local gateway") }}{% endblock %}
+{% block public %}
+<div class="entry entry-login">
+<section class="entry-intro">
+<h1>{{ t("Sign in to your local gateway") }}</h1>
+<p class="lead">{{ t("Use the access key generated during setup. Then open My Oracle accounts to sign in to each database.") }}</p>
+<p>{{ t("Copy the value of ORACLE_MCP_LOCAL_MCP_TOKEN from the .env file in your project folder.") }}</p>
+</section>
+<section class="workbench">
+{% if error %}<p class="alert" role="alert" id="login-error">{{ t("The access key did not match. Copy it again from your .env file.") }}</p>{% endif %}
+<form method="post" action="/auth/login">
+<input type="hidden" name="csrf" value="{{ login_csrf }}">
+<input type="hidden" name="next" value="{{ next }}">
+<label for="access-key">{{ t("Local access key") }}</label>
+<input id="access-key" type="password" name="access_key" autocomplete="current-password" minlength="32" maxlength="256" required{% if error %} aria-invalid="true" aria-describedby="login-error"{% endif %}>
+<button class="primary-action" type="submit">{{ t("Sign in") }} {{ icon("arrow") }}</button>
+</form>
+</section>
+</div>
+{% endblock %}

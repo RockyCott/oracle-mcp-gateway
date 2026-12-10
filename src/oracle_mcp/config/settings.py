@@ -142,22 +142,28 @@ class Settings(BaseSettings):
                 raise ValueError("local authentication requires development and loopback hosts")
             if self.enable_production_execution:
                 raise ValueError("local authentication is read-only")
-            if not self.local_connection_id.strip() or not all(
-                self.resolve_secret(name).strip() for name in ("local_username", "local_password")
+            local_user = self.resolve_secret("local_username").strip()
+            local_password = self.resolve_secret("local_password")
+            if bool(local_user) != bool(local_password) or (
+                local_user and not self.local_connection_id.strip()
             ):
                 raise ValueError(
-                    "configure LOCAL_CONNECTION_ID, LOCAL_USERNAME, and LOCAL_PASSWORD"
+                    "legacy local Oracle credentials require LOCAL_CONNECTION_ID, "
+                    "LOCAL_USERNAME and LOCAL_PASSWORD together"
                 )
+            if not local_user and not self.allow_persistent_credentials:
+                raise ValueError("local portal mode requires encrypted credential storage")
             token = self.resolve_secret("local_mcp_token")
             if len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
                 raise ValueError("configure LOCAL_MCP_TOKEN with at least 32 random characters")
-            if token == self.resolve_secret("local_password"):
+            if not local_user and len(token) > 256:
+                raise ValueError(
+                    "LOCAL_MCP_TOKEN for the local portal must be at most 256 characters"
+                )
+            if token == local_password:
                 raise ValueError("LOCAL_MCP_TOKEN must differ from LOCAL_PASSWORD")
             shared_user = self.resolve_secret("prod_shared_username").strip()
-            if (
-                shared_user
-                and shared_user.upper() == self.resolve_secret("local_username").strip().upper()
-            ):
+            if shared_user and shared_user.upper() == local_user.upper():
                 raise ValueError(
                     "the shared Oracle account cannot be used as the personal identity"
                 )
@@ -187,6 +193,13 @@ class Settings(BaseSettings):
         if _is_placeholder(self.resolve_secret("database_url")):
             raise ValueError("production database_url still contains a placeholder value")
         return self
+
+    @property
+    def local_portal_enabled(self) -> bool:
+        return (
+            self.auth_provider is AuthenticationProvider.LOCAL
+            and not self.resolve_secret("local_username").strip()
+        )
 
     @property
     def secure_cookies(self) -> bool:

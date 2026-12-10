@@ -21,7 +21,7 @@ from oracle_mcp.application.maintenance import cleanup_expired
 from oracle_mcp.config import Settings, get_settings
 from oracle_mcp.container import Container, build_container
 from oracle_mcp.domain.errors import OracleMCPError
-from oracle_mcp.infrastructure.auth import build_auth_provider
+from oracle_mcp.infrastructure.auth import LocalTokenVerifier, build_auth_provider
 from oracle_mcp.infrastructure.oauth_provider import PostgresOAuthProvider
 from oracle_mcp.infrastructure.observability import METRICS, configure_logging
 from oracle_mcp.presentation.mcp_server import build_mcp
@@ -56,7 +56,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allowed_hosts=settings.allowed_hosts,
         allowed_origins=settings.allowed_origins,
     )
-    web = WebContext(container)
+    local_auth = (
+        auth if isinstance(auth, LocalTokenVerifier) and settings.local_portal_enabled else None
+    )
+    web = WebContext(container, local_auth=local_auth)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

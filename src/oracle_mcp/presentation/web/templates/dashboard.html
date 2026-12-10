@@ -2,7 +2,7 @@
 {% from "components.html" import icon with context %}
 {% block title %}{{ t("Home") }}{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>{{ t("Hello, {name}", name=user.principal.display_name or "") }}</h1><p class="lead">{{ t("See your accounts, connect an assistant and track your changes here.") }}</p></div><a class="button tonal" href="/portal/clients">{{ t("Connect an assistant") }} {{ icon("arrow") }}</a></div>
+<div class="page-heading"><div><h1>{{ t("Hello, {name}", name=user.principal.display_name or "") }}</h1><p class="lead">{{ t("Add an Oracle account for each database you want to query.") if provider == "local" else t("See your accounts, connect an assistant and track your changes here.") }}</p></div><a class="button tonal" href="/portal/clients">{{ t("Connect an assistant") }} {{ icon("arrow") }}</a></div>
 {% if pending %}<div class="notice"><a href="/portal/approvals">{{ t("You have {count} requests waiting for review.", count=pending) }}</a></div>{% endif %}
 {% if not rows %}<div class="alert">{{ t("You do not have permission to use the databases yet. Contact the portal administrator to review your access.") }}</div>{% endif %}
 <dl class="metrics">
@@ -21,12 +21,14 @@
 <div class="quick-links">
 <a class="quick-link" href="/portal/accounts"><b>{{ t("01 / Add your account") }}</b><span>{{ t("Check which account you use for each database and how long it stays available.") }}</span></a>
 <a class="quick-link" href="/portal/sessions"><b>{{ t("02 / Review your access") }}</b><span>{{ t("Name your assistants and close any sessions you do not recognize.") }}</span></a>
-<a class="quick-link" href="/portal/requests"><b>{{ t("03 / Track your changes") }}</b><span>{{ t("Check whether a request is awaiting review, approved or already executed.") }}</span></a>
+{% if provider != "local" %}<a class="quick-link" href="/portal/requests"><b>{{ t("03 / Track your changes") }}</b><span>{{ t("Check whether a request is awaiting review, approved or already executed.") }}</span></a>{% endif %}
 </div>
+{% if provider != "local" %}
 <section class="panel"><div class="section-heading"><h2>{{ t("Recent requests") }}</h2><a href="/portal/requests">{{ t("View all requests") }}</a></div>
 {% if requests %}<div class="scroll" role="region" aria-label="{{ t("Recent requests") }}" tabindex="0"><table><thead><tr><th scope="col">{{ t("Created") }}</th><th scope="col">{{ t("Database") }}</th><th scope="col">{{ t("Operation") }}</th><th scope="col">{{ t("State") }}</th></tr></thead><tbody>
 {% for view in requests %}<tr><td><a href="/portal/requests/{{ view.request.id }}">{{ view.request.created_at | when }}</a></td><td>{{ view.connection_id }}</td><td>{{ operation_label(view.plan.operation) }} {{ view.plan.target_objects | join(", ") }}</td><td><span class="tag {{ view.state.value }}">{{ t("status." ~ view.state.value) }}</span></td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="empty">{{ t("You do not have any change requests yet.") }} {{ t("Ask your connected assistant to propose a change. You can then review the request here and track its status.") }}</p>{% endif %}</section>
+{% endif %}
 <section class="panel"><h2>{{ t("Recent activity") }}</h2>
 {% if events %}<div class="scroll" role="region" aria-label="{{ t("Recent activity") }}" tabindex="0"><table><thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Activity") }}</th><th scope="col">{{ t("Database") }}</th><th scope="col">{{ t("Outcome") }}</th></tr></thead><tbody>
 {% for event in events %}<tr><td>{{ event.created_at | when }}</td><td>{{ event_label(event.event_type) }}<details><summary>{{ t("Technical details for support") }}</summary><code>{{ event.event_type }}</code></details></td><td>{{ event.connection_public_id or "—" }}</td><td><span class="tag {{ event.outcome }}">{{ t("status." ~ event.outcome) }}</span></td></tr>{% endfor %}</tbody></table></div>

@@ -69,8 +69,9 @@ class FakeCredentials:
             "ada", SecretStr("not-real"), CredentialMode.PERSONAL, str(uuid.uuid4()), 1
         )
 
-    async def mark_invalid(self, binding_id: str) -> None:
+    async def mark_invalid(self, binding_id: str, version: int) -> bool:
         self.invalid.append(binding_id)
+        return True
 
     async def mark_used(self, _: str) -> None:
         return None

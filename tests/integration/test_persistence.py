@@ -122,8 +122,13 @@ async def test_auto_mode_never_falls_back_after_invalidation_or_revocation(
     shared = await resolve(ada, production, CredentialMode.AUTO)
     assert shared.mode is CredentialMode.SHARED_READONLY
     binding = await store(container, ada, "oracle-production")
-    assert (await resolve(ada, production, CredentialMode.AUTO)).mode is CredentialMode.PERSONAL
-    await container.credentials.mark_invalid(str(binding))
+    first = await resolve(ada, production, CredentialMode.AUTO)
+    assert first.mode is CredentialMode.PERSONAL
+    assert await store(container, ada, "oracle-production", password="new") == binding
+    assert not await container.credentials.mark_invalid(str(binding), first.version)
+    refreshed = await resolve(ada, production, CredentialMode.AUTO)
+    assert refreshed.password.get_secret_value() == "new"
+    assert await container.credentials.mark_invalid(str(binding), refreshed.version)
     with pytest.raises(OracleMCPError) as error:
         await resolve(ada, production, CredentialMode.AUTO)
     assert error.value.code == "ORACLE_CREDENTIAL_INVALID"

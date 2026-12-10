@@ -34,7 +34,7 @@ Token = Annotated[str, Form(min_length=32, max_length=256)]
 def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> APIRouter:
     router = APIRouter(include_in_schema=False)
     container, settings = web.container, web.settings
-    if settings.auth_provider is AuthenticationProvider.LOCAL:
+    if settings.auth_provider is AuthenticationProvider.LOCAL and web.local_auth is None:
         return router
     keycloak = (
         KeycloakWebClient(settings)
@@ -97,6 +97,14 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
                 browser_secret=secret,
             )
             response: Response = RedirectResponse(start.url, status_code=303)
+        elif web.local_auth is not None:
+            response = web.render(
+                request,
+                "local_login.html",
+                login_csrf=web.login_csrf(secret),
+                next=target,
+                error="",
+            )
         else:
             response = web.render(
                 request,
@@ -161,6 +169,32 @@ def build_auth_router(web: WebContext, oauth: PostgresOAuthProvider | None) -> A
             allow_form_redirect(request, settings.realm_url)
         web.clear_session(response)
         return response
+
+    if web.local_auth is not None:
+        local_auth = web.local_auth
+
+        @router.post("/auth/login")
+        async def local_web_login(
+            request: Request,
+            csrf: Token,
+            access_key: Token,
+            next: Annotated[str, Form(max_length=512)] = "/portal",
+        ) -> Response:
+            web.require_login_csrf(request, csrf)
+            target = web.safe_next(next)
+            principal = await local_auth.browser_principal(access_key)
+            if principal is None:
+                await audit("auth.web_login", "failed", reason="access_key")
+                return web.render(
+                    request,
+                    "local_login.html",
+                    status_code=401,
+                    login_csrf=csrf,
+                    next=target,
+                    error="LOGIN_REJECTED",
+                )
+            identity = await container.identities.login(principal)
+            return await open_session(request, principal, identity.user_id, target)
 
     if oauth is None:
         return router

@@ -156,6 +156,18 @@ async def test_user_can_list_and_revoke_sessions(container: Container) -> None:
     assert await provider.load_access_token(tokens.access_token) is None
 
 
+async def test_saved_oracle_sessions_use_the_current_role_mapping(container: Container) -> None:
+    principal = login()
+    assert (await container.identities.login(principal)).principal.roles == {"oracle-user"}
+    container.settings.oracle_role_mappings = ["ADA=oracle-approver"]
+    assert (await container.identities.resolve(principal)).principal.roles == {
+        "oracle-user",
+        "oracle-approver",
+    }
+    container.settings.oracle_role_mappings = []
+    assert (await container.identities.resolve(principal)).principal.roles == {"oracle-user"}
+
+
 async def test_indefinite_authorization_rotates_after_old_code_cleanup(
     container: Container,
 ) -> None:

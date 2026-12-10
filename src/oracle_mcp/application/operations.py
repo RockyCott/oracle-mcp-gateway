@@ -167,6 +167,7 @@ class OracleOperations:
             if (
                 error.code == "ORACLE_CREDENTIAL_INVALID"
                 and principal.provider is AuthenticationProvider.LOCAL
+                and credential.binding_id is None
             ):
                 self._credentials.reject_local_credential()
                 await self._pools.invalidate_identity(
@@ -179,8 +180,8 @@ class OracleOperations:
                     details={"correlation_id": str(correlation_id), "connection_id": connection.id},
                 )
             elif error.code == "ORACLE_CREDENTIAL_INVALID" and credential.binding_id:
-                await self._credentials.mark_invalid(credential.binding_id)
-                await self._pools.invalidate_binding(credential.binding_id)
+                if await self._credentials.mark_invalid(credential.binding_id, credential.version):
+                    await self._pools.invalidate_binding(credential.binding_id)
             elif error.code == "ORACLE_CREDENTIAL_INVALID":
                 await self._pools.invalidate_shared(connection.id)
             await self._append(record("failed", extra={"error_code": error.code}))
